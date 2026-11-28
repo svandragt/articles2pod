@@ -1,0 +1,100 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "publish.sh"
+DEST = "host:/srv/podcast/abc/"
+
+FAKE_RSYNC = """#!/bin/bash
+python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$RSYNC_LOG"
+[ -e "$RSYNC_FAIL" ] && exit 23
+exit 0
+"""
+
+
+@pytest.fixture
+def env(tmp_path):
+    home = tmp_path / "home"
+    (home / ".config" / "articles2pod").mkdir(parents=True)
+    (home / ".config" / "articles2pod" / "publish.env").write_text(f"PODCAST_DEST={DEST}\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    rsync = bin_dir / "rsync"
+    rsync.write_text(FAKE_RSYNC)
+    rsync.chmod(0o755)
+    work = tmp_path / "work"
+    for name in ("podcast", "other"):
+        (work / name).mkdir(parents=True)
+        for f in ("feed.xml", "a.mp3", "episodes.json"):
+            (work / name / f).write_text("x")
+    return {
+        "home": home,
+        "work": work,
+        "log": tmp_path / "rsync.log",
+        "fail": tmp_path / "fail",
+        "env": {
+            **os.environ,
+            "HOME": str(home),
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RSYNC_LOG": str(tmp_path / "rsync.log"),
+            "RSYNC_FAIL": str(tmp_path / "fail"),
+        },
+    }
+
+
+def run(e, *args):
+    return subprocess.run(
+        ["bash", str(SCRIPT), *args], cwd=e["work"], env=e["env"], capture_output=True, text=True
+    )
+
+
+def calls(e):
+    if not e["log"].exists():
+        return []
+    return [json.loads(line) for line in e["log"].read_text().splitlines()]
+
+
+@pytest.mark.parametrize("args,out", [((), "podcast"), (("other",), "other")])
+def test_two_calls_feed_last(env, args, out):
+    r = run(env, *args)
+    assert r.returncode == 0, r.stderr
+    assert calls(env) == [
+        ["-a", "--mkpath", "--exclude", "feed.xml", "--exclude", "episodes.json",
+         "--exclude", "*.tmp", f"{out}/", DEST],
+        ["-a", f"{out}/feed.xml", DEST],
+    ]
+    assert f"published: {DEST}" in r.stdout
+
+
+def test_missing_config(env):
+    (env["home"] / ".config" / "articles2pod" / "publish.env").unlink()
+    r = run(env)
+    assert r.returncode != 0
+    assert "publish.sh: missing" in r.stderr
+    assert calls(env) == []
+
+
+def test_missing_dest(env):
+    (env["home"] / ".config" / "articles2pod" / "publish.env").write_text("PODCAST_BASE_URL=x\n")
+    r = run(env)
+    assert r.returncode != 0
+    assert "PODCAST_DEST" in r.stderr
+    assert calls(env) == []
+
+
+def test_missing_feed(env):
+    (env["work"] / "podcast" / "feed.xml").unlink()
+    r = run(env)
+    assert r.returncode != 0
+    assert "nothing to publish" in r.stderr
+    assert calls(env) == []
+
+
+def test_first_rsync_fails_no_second_call(env):
+    env["fail"].write_text("")
+    r = run(env)
+    assert r.returncode != 0
+    assert len(calls(env)) == 1

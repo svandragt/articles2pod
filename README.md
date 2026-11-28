@@ -78,14 +78,36 @@ The script checks skipped bookmarks again on every run. To stop that, remove the
 
 You can combine article URLs and `--instapaper` in one run.
 
-## Keep your feed private
+## Publish to your own server
 
-The feed contains other people's articles, so don't publish it. Serve the directory at an address that nobody can guess, and don't submit the feed to a podcast directory.
+Podcast apps such as Overcast fetch the feed from their own servers, so the feed must be on a public HTTPS address. The server needs SSH access and `rsync`.
+
+1. Create a random path:
+
+   ```sh
+   openssl rand -hex 16
+   ```
+
+2. Save the destination and the public URL in `~/.config/articles2pod/publish.env`, with mode 600. Use the random path in both:
+
+   ```sh
+   install -m 600 /dev/stdin ~/.config/articles2pod/publish.env <<'EOF'
+   PODCAST_DEST=my-server:/var/www/example.com/html/podcast/<random>/
+   PODCAST_BASE_URL=https://example.com/podcast/<random>
+   EOF
+   ```
+
+3. Run `make run`. It makes episodes from the bookmarks tagged `listen` (use `make run TAG=other` for another tag), then uploads the directory. To upload without making episodes, run `make publish`.
+4. Subscribe to `$PODCAST_BASE_URL/feed.xml` in your podcast app.
+
+The path is what keeps the feed private, because it contains other people's articles. Don't share it, and don't submit the feed to a podcast directory.
+
+The upload sends the MP3s before the feed, and doesn't send `episodes.json`. If an upload fails, run `make publish` to try again.
 
 ## Run the tests
 
 ```sh
-uv run pytest
+make test
 ```
 
-The tests don't need a network connection or the voice model.
+This runs `uv run pytest`. The tests don't need a network connection or the voice model.

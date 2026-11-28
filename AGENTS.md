@@ -13,6 +13,9 @@ uv sync                                    # install dependencies from uv.lock
 uv run articles2pod.py URL [URL ...] --out ./podcast --base-url https://example.com/podcast
 INSTAPAPER_TOKEN=... uv run articles2pod.py --instapaper listen --out ./podcast --base-url https://example.com/podcast
 uv run pytest                              # tests; no network, no Kokoro model
+make run                                   # Instapaper tag listen (TAG=...), then publish.sh
+make publish                               # upload ./podcast only
+make test                                  # same as uv run pytest
 ```
 
 `--instapaper TAG` adds every Instapaper bookmark tagged `TAG` to the run, besides any URLs, and archives each bookmark it turns into an episode. It reads the token from `INSTAPAPER_TOKEN`, which you create at https://www.instapaper.com/developers/applications ("Generate access token"). URL-only runs need no token.
@@ -24,6 +27,7 @@ The only system requirement is `ffmpeg`. The `espeakng-loader` package bundles e
 The pipeline runs in this order: `fetch_article` (trafilatura extracts the title, author and text), then `synthesise` (Kokoro), then `write_mp3` (ffmpeg, 64 kbit/s mono), then `write_feed` (RSS with iTunes tags).
 
 - **Instapaper:** `instapaper.py` is a standard-library client for the Instapaper API: `tagged`, `parse` and `archive`. A bookmark job uses the HTML from `parse`, turned into one line per block element by `instapaper.text`, not a fetch of its URL. It does not use trafilatura for this, because trafilatura drops headings and returns nothing for a very short body. It skips paywalled bookmarks and categories other than article, email, text and Markdown. A 429 response stops the Instapaper part of the run without a retry. If listing the bookmarks fails for any reason other than a 401, the run skips Instapaper and still processes the URLs. A 401 exits. Archiving happens only after the episode is in `episodes.json`, so a failed bookmark stays tagged and the next run retries it. A bookmark whose URL is already in `episodes.json` is archived without a new episode. The tag listing also returns archived bookmarks, so the script skips any bookmark with `archived` set. A private bookmark, such as an email or a note, can have no URL. The script then keys its episode as `instapaper:<id>`, and the feed item has no `<link>`.
+- **Publishing:** `publish.sh [OUT]` reads `~/.config/articles2pod/publish.env` (`PODCAST_DEST`, `PODCAST_BASE_URL`) and makes two `rsync` calls: the MP3s first, then `feed.xml`. It does not upload `episodes.json`, and it stops at the first failure. `articles2pod.py` itself never uploads.
 - **State:** `episodes.json` in the `--out` directory lists finished episodes. A re-run skips URLs already in it and rebuilds `feed.xml` from it. The episode ID and the MP3 filename are the first 12 hex characters of the URL's SHA-1 hash.
 - **Parallel synthesis:** synthesis takes almost all the run time. Kokoro on CPU speeds up little past 2 threads, so `main` starts a `spawn` pool of `WORKERS` processes with `THREADS_PER_WORKER` threads each. Each worker loads its own `KPipeline` in `init_worker`. `synthesise` sends one paragraph per job with `pool.imap`, which returns results in input order. Use `spawn` rather than `fork`, because forking after torch has started its thread pool can deadlock.
 - **Voice and language:** the first letter of the voice name sets Kokoro's `lang_code`. For example, `bf_emma` uses `b` (British English) and `af_heart` uses `a` (American English).
