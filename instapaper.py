@@ -58,7 +58,8 @@ def archive(token, bookmark_id):
 
 class _TextParser(HTMLParser):
     BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "div", "br",
-              "tr", "td", "th"}
+              "tr", "td", "th", "figure", "figcaption", "section", "article", "dt", "dd", "hr",
+              "table", "caption"}
     HIDDEN = {"script", "style"}
 
     def __init__(self):

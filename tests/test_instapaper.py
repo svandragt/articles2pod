@@ -122,6 +122,13 @@ def test_text_keeps_a_short_body():
     assert instapaper.text("<p>Tiny body.</p>") == "Tiny body."
 
 
+def test_text_splits_figures_sections_and_definition_lists():
+    html = ("<figure><img src='x'><figcaption>Cap</figcaption></figure>tail"
+            "<section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y"
+            "<table><caption>C</caption></table>")
+    assert instapaper.text(html) == "Cap\ntail\nS\nA\nT\nD\nx\ny\nC"
+
+
 def test_text_inline_tags_do_not_split_a_line():
     html = '<p>A <a href="https://example.com">link</a>, <em>emphasis</em> and <code>code</code>.</p>'
     assert instapaper.text(html) == "A link, emphasis and code."
