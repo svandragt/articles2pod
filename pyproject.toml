@@ -1,0 +1,23 @@
+[project]
+name = "articles2pod"
+version = "0.1.0"
+description = "Turn read-it-later articles into MP3s plus a podcast feed."
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "kokoro>=0.9",
+    "numpy",
+    "soundfile",
+    "torch",
+    "trafilatura",
+    # misaki downloads this at first run otherwise; pinning it makes the env complete after `uv sync`
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
+
+# CPU-only torch: the default wheel pulls several GB of CUDA libraries.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Proof of concept: turn read-it-later articles into MP3s plus a podcast feed.
+
+Usage:
+  uv run articles2pod.py URL [URL ...] --out ./podcast --base-url https://puffin.example/podcast
+
+System requirement: ffmpeg. (espeak-ng comes bundled via the espeakng-loader package.)
+Re-running is safe: URLs already in episodes.json are skipped.
+"""
+import argparse
+import hashlib
+import json
+import multiprocessing
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from email.utils import format_datetime
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import numpy as np
+import soundfile as sf
+import torch
+import trafilatura
+from kokoro import KPipeline
+
+SAMPLE_RATE = 24000
+ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+# Kokoro on CPU barely speeds up past 2 threads, so run one 2-thread worker per 2 physical cores.
+THREADS_PER_WORKER = 2
+WORKERS = max(1, (os.cpu_count() or 2) // 2 // THREADS_PER_WORKER)
+
+_pipeline = None  # one per worker process
+
+
+def fetch_article(url):
+    html = trafilatura.fetch_url(url)
+    if not html:
+        raise RuntimeError(f"could not fetch {url}")
+    text = trafilatura.extract(html, include_comments=False, include_tables=False)
+    if not text:
+        raise RuntimeError(f"no readable text in {url}")
+    meta = trafilatura.extract_metadata(html)
+    title = meta.title if meta and meta.title else url
+    author = meta.author if meta and meta.author else None
+    return title, author, text
+
+
+def to_numpy(audio):
+    return audio.cpu().numpy() if hasattr(audio, "cpu") else np.asarray(audio)
+
+
+def init_worker(lang_code):
+    global _pipeline
+    torch.set_num_threads(THREADS_PER_WORKER)
+    _pipeline = KPipeline(lang_code=lang_code, repo_id="hexgrad/Kokoro-82M")
+
+
+def speak(job):
+    voice, paragraph = job
+    return [to_numpy(audio).astype(np.float32) for _, _, audio in _pipeline(paragraph, voice=voice)]
+
+
+def synthesise(pool, voice, title, author, text):
+    intro = title + (f", by {author}." if author else ".")
+    paragraphs = [intro] + [p for p in text.split("\n") if p.strip()]
+    pause = np.zeros(int(SAMPLE_RATE * 0.6), dtype=np.float32)
+    chunks = []
+    # imap returns results in input order, so paragraphs stay in sequence
+    for pieces in pool.imap(speak, [(voice, p) for p in paragraphs]):
+        for audio in pieces:
+            chunks += [audio, pause]
+    return np.concatenate(chunks)
+
+
+def write_mp3(audio, path, title):
+    with tempfile.NamedTemporaryFile(suffix=".wav") as wav:
+        sf.write(wav.name, audio, SAMPLE_RATE)
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", wav.name,
+             "-codec:a", "libmp3lame", "-b:a", "64k", "-ac", "1",
+             "-metadata", f"title={title}", str(path)],
+            check=True,
+        )
+
+
+def write_feed(out, base_url, episodes, feed_title):
+    ET.register_namespace("itunes", ITUNES)
+    rss = ET.Element("rss", version="2.0")
+    ch = ET.SubElement(rss, "channel")
+    ET.SubElement(ch, "title").text = feed_title
+    ET.SubElement(ch, "link").text = base_url
+    ET.SubElement(ch, "description").text = "Read-it-later articles, read aloud."
+    for ep in sorted(episodes, key=lambda e: e["published"], reverse=True):
+        item = ET.SubElement(ch, "item")
+        ET.SubElement(item, "title").text = ep["title"]
+        ET.SubElement(item, "link").text = ep["url"]
+        ET.SubElement(item, "guid", isPermaLink="false").text = ep["id"]
+        published = datetime.fromisoformat(ep["published"])
+        ET.SubElement(item, "pubDate").text = format_datetime(published)
+        ET.SubElement(item, "enclosure", url=f"{base_url}/{ep['file']}",
+                      length=str(ep["bytes"]), type="audio/mpeg")
+        ET.SubElement(item, f"{{{ITUNES}}}duration").text = str(ep["seconds"])
+    ET.indent(rss)
+    ET.ElementTree(rss).write(out / "feed.xml", encoding="utf-8", xml_declaration=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("urls", nargs="+")
+    p.add_argument("--out", type=Path, default=Path("podcast"))
+    p.add_argument("--base-url", required=True, help="public URL of the --out directory")
+    p.add_argument("--voice", default="bf_emma", help="Kokoro voice, e.g. bf_emma, bm_george, af_heart")
+    p.add_argument("--title", default="My reading list")
+    args = p.parse_args()
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    base_url = args.base_url.rstrip("/")
+    db_path = args.out / "episodes.json"
+    episodes = json.loads(db_path.read_text()) if db_path.exists() else []
+    known = {ep["url"] for ep in episodes}
+
+    # lang_code must match the voice prefix: 'b' = British English, 'a' = American
+    # spawn, not fork: forking a process that has loaded torch can deadlock its thread pools
+    pool = multiprocessing.get_context("spawn").Pool(
+        WORKERS, initializer=init_worker, initargs=(args.voice[0],))
+
+    for url in args.urls:
+        if url in known:
+            print(f"skip (done): {url}")
+            continue
+        try:
+            title, author, text = fetch_article(url)
+            print(f"reading: {title}")
+            audio = synthesise(pool, args.voice, title, author, text)
+            ep_id = hashlib.sha1(url.encode()).hexdigest()[:12]
+            mp3 = args.out / f"{ep_id}.mp3"
+            write_mp3(audio, mp3, title)
+        except Exception as e:
+            print(f"failed: {url}: {e}", file=sys.stderr)
+            continue
+        episodes.append({
+            "id": ep_id, "url": url, "title": title, "file": mp3.name,
+            "bytes": mp3.stat().st_size, "seconds": round(len(audio) / SAMPLE_RATE),
+            "published": datetime.now(timezone.utc).isoformat(),
+        })
+        db_path.write_text(json.dumps(episodes, indent=2))
+
+    pool.close()
+    write_feed(args.out, base_url, episodes, args.title)
+    print(f"feed: {base_url}/feed.xml")
+
+
+if __name__ == "__main__":
+    main()
