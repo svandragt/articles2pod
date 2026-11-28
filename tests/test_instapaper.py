@@ -54,7 +54,7 @@ def api(monkeypatch):
             request = SimpleNamespace(method=self.command, path=path, query=parse_qs(url.query),
                                       headers=self.headers, body=body)
             fake.requests.append(request)
-            route = fake.routes.get((request.method, path), (404, {"message": "no such route"}))
+            route = fake.routes.get((request.method, path), (404, {"error": {"code": 0, "message": "no such route"}}))
             status, payload = route(request) if callable(route) else route
             data = json.dumps(payload).encode()
             self.send_response(status)
@@ -154,7 +154,7 @@ def test_archive_posts_move_to_archive(api):
 
 
 def test_error_carries_status_and_message(api):
-    api.routes[("GET", "/bookmarks")] = (429, {"message": "slow down"})
+    api.routes[("GET", "/bookmarks")] = (429, {"error": {"code": 0, "message": "slow down"}})
     with pytest.raises(instapaper.InstapaperError, match="slow down") as err:
         instapaper.tagged("tok", "listen")
     assert err.value.status == 429
@@ -265,7 +265,7 @@ def test_failing_synthesis_leaves_bookmark_unarchived(app, api):
 
 def test_failing_parse_leaves_bookmark_unarchived_and_continues(app, api):
     api.bookmarks(bookmark(7), bookmark(8))
-    api.routes[("GET", "/bookmarks/7/parse")] = (500, {"message": "boom"})
+    api.routes[("GET", "/bookmarks/7/parse")] = (500, {"error": {"code": 0, "message": "boom"}})
     api.parse(8)
     api.archive(7)
     api.archive(8)
@@ -337,7 +337,7 @@ def test_paywalled_and_unsupported_categories_are_skipped_not_archived(app, api)
 
 def test_rate_limit_at_parse_stops_remaining_bookmarks_but_writes_feed(app, api):
     api.bookmarks(bookmark(7), bookmark(8))
-    api.routes[("GET", "/bookmarks/7/parse")] = (429, {"message": "slow down"})
+    api.routes[("GET", "/bookmarks/7/parse")] = (429, {"error": {"code": 0, "message": "slow down"}})
     api.parse(8)
     api.archive(8)
     app.main("--instapaper", "listen")
@@ -350,7 +350,7 @@ def test_archive_error_is_not_fatal(app, api):
     api.bookmarks(bookmark(7), bookmark(8))
     api.parse(7)
     api.parse(8)
-    api.routes[("POST", "/bookmarks/7/move")] = (500, {"message": "boom"})
+    api.routes[("POST", "/bookmarks/7/move")] = (500, {"error": {"code": 0, "message": "boom"}})
     api.archive(8)
     app.main("--instapaper", "listen")
     assert len(app.episodes()) == 2
@@ -367,7 +367,7 @@ def test_missing_token_exits_before_anything_starts(app, api, monkeypatch, capsy
 
 
 def test_401_exits_before_anything_starts(app, api, capsys):
-    api.routes[("GET", "/bookmarks")] = (401, {"message": "bad token"})
+    api.routes[("GET", "/bookmarks")] = (401, {"error": {"code": 0, "message": "bad token"}})
     with pytest.raises(SystemExit) as err:
         app.main("--instapaper", "listen")
     assert err.value.code != 0
@@ -376,7 +376,7 @@ def test_401_exits_before_anything_starts(app, api, capsys):
 
 
 def test_429_on_listing_still_processes_urls(app, api, capsys):
-    api.routes[("GET", "/bookmarks")] = (429, {"message": "slow down"})
+    api.routes[("GET", "/bookmarks")] = (429, {"error": {"code": 0, "message": "slow down"}})
     app.main("https://example.com/a", "--instapaper", "listen")
     assert len(app.episodes()) == 1
     assert "429" in capsys.readouterr().err

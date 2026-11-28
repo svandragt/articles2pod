@@ -27,7 +27,7 @@ def _request(token, method, path, body=None):
             raw = response.read()
     except urllib.error.HTTPError as e:
         try:
-            message = json.load(e)["message"]
+            message = json.load(e)["error"]["message"]
         except (ValueError, KeyError, TypeError):
             message = e.reason
         raise InstapaperError(e.code, message) from e
