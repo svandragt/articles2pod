@@ -87,14 +87,17 @@ def synthesise(pool, voice, title, author, text):
 
 
 def write_mp3(audio, path, title):
+    # encode to .tmp and rename, so an interrupted run never leaves a partial MP3 that gets published
+    tmp = path.with_suffix(".mp3.tmp")
     with tempfile.NamedTemporaryFile(suffix=".wav") as wav:
         sf.write(wav.name, audio, SAMPLE_RATE)
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", wav.name,
              "-codec:a", "libmp3lame", "-b:a", "64k", "-ac", "1",
-             "-metadata", f"title={title}", str(path)],
+             "-metadata", f"title={title}", "-f", "mp3", str(tmp)],
             check=True,
         )
+    os.replace(tmp, path)
 
 
 def add_episode(pool, args, db_path, episodes, url, title, author, text):

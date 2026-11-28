@@ -98,3 +98,29 @@ def test_first_rsync_fails_no_second_call(env):
     r = run(env)
     assert r.returncode != 0
     assert len(calls(env)) == 1
+
+
+def fake_ffmpeg(fail):
+    def run(cmd, check):
+        Path(cmd[-1]).write_bytes(b"partial mp3")  # ffmpeg writes its output path, the last argument
+        if fail:
+            raise subprocess.CalledProcessError(1, cmd)
+    return run
+
+
+def test_failed_mp3_encode_leaves_no_file_under_the_final_name(tmp_path, monkeypatch):
+    import articles2pod
+    monkeypatch.setattr(articles2pod.subprocess, "run", fake_ffmpeg(fail=True))
+    mp3 = tmp_path / "abc.mp3"
+    with pytest.raises(subprocess.CalledProcessError):
+        articles2pod.write_mp3(articles2pod.np.zeros(10, dtype="float32"), mp3, "T")
+    assert not mp3.exists()
+
+
+def test_mp3_encode_moves_the_file_into_place(tmp_path, monkeypatch):
+    import articles2pod
+    monkeypatch.setattr(articles2pod.subprocess, "run", fake_ffmpeg(fail=False))
+    mp3 = tmp_path / "abc.mp3"
+    articles2pod.write_mp3(articles2pod.np.zeros(10, dtype="float32"), mp3, "T")
+    assert mp3.read_bytes() == b"partial mp3"
+    assert [p.name for p in tmp_path.iterdir()] == ["abc.mp3"]
