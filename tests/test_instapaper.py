@@ -260,6 +260,20 @@ def test_bookmark_without_parsed_title_uses_bookmark_title(app, api):
     assert app.synthesised[0][0] == "Bookmark 7"
 
 
+def test_bookmarks_without_url_get_their_own_episodes(app, api):
+    no_url, empty_url = bookmark(7, category=1), bookmark(8, category=5)
+    del no_url["url"]
+    empty_url["url"] = ""
+    api.bookmarks(no_url, empty_url)
+    for i in (7, 8):
+        api.parse(i)
+        api.archive(i)
+    app.main("--instapaper", "listen")
+    assert [ep["url"] for ep in app.episodes()] == ["instapaper:7", "instapaper:8"]
+    assert api.archived() == ["/bookmarks/7/move", "/bookmarks/8/move"]
+    assert "<link>instapaper:" not in (app.out / "feed.xml").read_text()
+
+
 def test_failing_synthesis_leaves_bookmark_unarchived(app, api):
     app.fail_synthesis = True
     api.bookmarks(bookmark(7))

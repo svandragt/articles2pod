@@ -123,7 +123,8 @@ def write_feed(out, base_url, episodes, feed_title):
     for ep in sorted(episodes, key=lambda e: e["published"], reverse=True):
         item = ET.SubElement(ch, "item")
         ET.SubElement(item, "title").text = ep["title"]
-        ET.SubElement(item, "link").text = ep["url"]
+        if ep["url"].startswith("http"):
+            ET.SubElement(item, "link").text = ep["url"]
         ET.SubElement(item, "guid", isPermaLink="false").text = ep["id"]
         published = datetime.fromisoformat(ep["published"])
         ET.SubElement(item, "pubDate").text = format_datetime(published)
@@ -188,7 +189,8 @@ def main():
         known.add(url)
 
     for bookmark in bookmarks:
-        url = bookmark["url"]
+        # private bookmarks (emails, notes) may have no URL; key them by ID instead
+        url = bookmark.get("url") or f"instapaper:{bookmark['id']}"
         try:
             if url in known:
                 print(f"skip (done): {url}")
