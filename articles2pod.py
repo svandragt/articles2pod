@@ -3,6 +3,12 @@
 
 Usage:
   uv run articles2pod.py URL [URL ...] --out ./podcast --base-url https://puffin.example/podcast
+  INSTAPAPER_TOKEN=... uv run articles2pod.py --instapaper listen --out ./podcast --base-url ...
+
+--instapaper TAG reads every Instapaper bookmark tagged TAG, in addition to any URLs, and archives
+each bookmark it turns into an episode. Create the token at
+https://www.instapaper.com/developers/applications ("Generate access token") and pass it in the
+INSTAPAPER_TOKEN environment variable.
 
 System requirement: ffmpeg. (espeak-ng comes bundled via the espeakng-loader package.)
 Re-running is safe: URLs already in episodes.json are skipped.
@@ -26,11 +32,16 @@ import torch
 import trafilatura
 from kokoro import KPipeline
 
+import instapaper
+
 SAMPLE_RATE = 24000
 ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 # Kokoro on CPU barely speeds up past 2 threads, so run one 2-thread worker per 2 physical cores.
 THREADS_PER_WORKER = 2
 WORKERS = max(1, (os.cpu_count() or 2) // 2 // THREADS_PER_WORKER)
+
+# Instapaper bookmark categories that read well aloud: article, email, text, Markdown
+SPEAKABLE_CATEGORIES = {0, 1, 5, 6}
 
 _pipeline = None  # one per worker process
 
@@ -86,6 +97,19 @@ def write_mp3(audio, path, title):
         )
 
 
+def add_episode(pool, args, db_path, episodes, url, title, author, text):
+    audio = synthesise(pool, args.voice, title, author, text)
+    ep_id = hashlib.sha1(url.encode()).hexdigest()[:12]
+    mp3 = args.out / f"{ep_id}.mp3"
+    write_mp3(audio, mp3, title)
+    episodes.append({
+        "id": ep_id, "url": url, "title": title, "file": mp3.name,
+        "bytes": mp3.stat().st_size, "seconds": round(len(audio) / SAMPLE_RATE),
+        "published": datetime.now(timezone.utc).isoformat(),
+    })
+    db_path.write_text(json.dumps(episodes, indent=2))
+
+
 def write_feed(out, base_url, episodes, feed_title):
     ET.register_namespace("itunes", ITUNES)
     rss = ET.Element("rss", version="2.0")
@@ -109,18 +133,36 @@ def write_feed(out, base_url, episodes, feed_title):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("urls", nargs="+")
+    p.add_argument("urls", nargs="*")
+    p.add_argument("--instapaper", metavar="TAG", help="also read the Instapaper bookmarks tagged TAG, "
+                   "then archive them (needs INSTAPAPER_TOKEN)")
     p.add_argument("--out", type=Path, default=Path("podcast"))
     p.add_argument("--base-url", required=True, help="public URL of the --out directory")
     p.add_argument("--voice", default="bf_emma", help="Kokoro voice, e.g. bf_emma, bm_george, af_heart")
     p.add_argument("--title", default="My reading list")
     args = p.parse_args()
+    if not args.urls and not args.instapaper:
+        p.error("give at least one URL or --instapaper TAG")
+    token = os.environ.get("INSTAPAPER_TOKEN")
+    if args.instapaper and not token:
+        p.error("--instapaper needs the INSTAPAPER_TOKEN environment variable")
 
     args.out.mkdir(parents=True, exist_ok=True)
     base_url = args.base_url.rstrip("/")
     db_path = args.out / "episodes.json"
     episodes = json.loads(db_path.read_text()) if db_path.exists() else []
     known = {ep["url"] for ep in episodes}
+
+    bookmarks = []
+    if args.instapaper:
+        try:
+            bookmarks = instapaper.tagged(token, args.instapaper)
+        except instapaper.InstapaperError as e:
+            if e.status == 401:
+                sys.exit("Instapaper token missing, unknown or revoked: check INSTAPAPER_TOKEN")
+            if e.status != 429:
+                raise
+            print(f"{e}; skipping Instapaper bookmarks this run", file=sys.stderr)
 
     # lang_code must match the voice prefix: 'b' = British English, 'a' = American
     # spawn, not fork: forking a process that has loaded torch can deadlock its thread pools
@@ -134,19 +176,40 @@ def main():
         try:
             title, author, text = fetch_article(url)
             print(f"reading: {title}")
-            audio = synthesise(pool, args.voice, title, author, text)
-            ep_id = hashlib.sha1(url.encode()).hexdigest()[:12]
-            mp3 = args.out / f"{ep_id}.mp3"
-            write_mp3(audio, mp3, title)
+            add_episode(pool, args, db_path, episodes, url, title, author, text)
         except Exception as e:
             print(f"failed: {url}: {e}", file=sys.stderr)
             continue
-        episodes.append({
-            "id": ep_id, "url": url, "title": title, "file": mp3.name,
-            "bytes": mp3.stat().st_size, "seconds": round(len(audio) / SAMPLE_RATE),
-            "published": datetime.now(timezone.utc).isoformat(),
-        })
-        db_path.write_text(json.dumps(episodes, indent=2))
+        known.add(url)
+
+    for bookmark in bookmarks:
+        url = bookmark["url"]
+        try:
+            if url in known:
+                print(f"skip (done): {url}")
+            elif bookmark["category"] not in SPEAKABLE_CATEGORIES:
+                print(f"skip (category {bookmark['category']}): {url}")
+                continue
+            else:
+                title, author, html, paywalled = instapaper.parse(token, bookmark["id"])
+                if paywalled:
+                    print(f"skip (paywalled): {url}")
+                    continue
+                text = instapaper.text(html)
+                if not text:
+                    raise RuntimeError(f"no readable text in {url}")
+                title = title or bookmark.get("title") or url
+                print(f"reading: {title}")
+                add_episode(pool, args, db_path, episodes, url, title, author, text)
+            # archive only once the episode is in episodes.json, so a failure is retried next run
+            instapaper.archive(token, bookmark["id"])
+            print(f"archived: {url}")
+        except instapaper.InstapaperError as e:
+            print(f"failed: {url}: {e}", file=sys.stderr)
+            if e.status == 429:
+                break
+        except Exception as e:
+            print(f"failed: {url}: {e}", file=sys.stderr)
 
     pool.close()
     write_feed(args.out, base_url, episodes, args.title)

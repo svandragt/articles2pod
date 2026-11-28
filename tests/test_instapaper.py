@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 import pytest
 
+import articles2pod
 import instapaper
 
 PARAGRAPHS = [
@@ -161,3 +162,200 @@ def test_error_without_message_uses_reason(api):
         instapaper.tagged("tok", "listen")
     assert err.value.status == 401
     assert "Unauthorized" in str(err.value)
+
+
+# main()'s Instapaper path, with synthesis and the worker pool stubbed.
+
+
+@pytest.fixture
+def app(api, monkeypatch, tmp_path):
+    out = tmp_path / "podcast"
+    run = SimpleNamespace(out=out, pools=0, synthesised=[], fail_synthesis=False, fetched=[])
+
+    def synthesise(pool, voice, title, author, text):
+        if run.fail_synthesis:
+            raise RuntimeError("synthesis broke")
+        run.synthesised.append((title, author, text))
+        return np.zeros(2400, dtype=np.float32)
+
+    def write_mp3(audio, path, title):
+        path.write_bytes(b"mp3")
+
+    def fetch_article(url):
+        run.fetched.append(url)
+        return "Fetched title", None, PARAGRAPHS[0]
+
+    def get_context(method):
+        def pool(*args, **kwargs):
+            run.pools += 1
+            return SimpleNamespace(close=lambda: None)
+        return SimpleNamespace(Pool=pool)
+
+    monkeypatch.setattr(articles2pod, "synthesise", synthesise)
+    monkeypatch.setattr(articles2pod, "write_mp3", write_mp3)
+    monkeypatch.setattr(articles2pod, "fetch_article", fetch_article)
+    monkeypatch.setattr(articles2pod, "multiprocessing", SimpleNamespace(get_context=get_context))
+    monkeypatch.setenv("INSTAPAPER_TOKEN", "tok")
+
+    def main(*args):
+        argv = ["articles2pod.py", "--out", str(out), "--base-url", "https://example.com/pod", *args]
+        monkeypatch.setattr(sys, "argv", argv)
+        articles2pod.main()
+
+    run.main = main
+    run.episodes = lambda: json.loads((out / "episodes.json").read_text())
+    return run
+
+
+def bookmark(bookmark_id, category=0, url=None):
+    return {"id": bookmark_id, "url": url or f"https://example.com/{bookmark_id}",
+            "title": f"Bookmark {bookmark_id}", "author": "", "category": category}
+
+
+def test_successful_bookmark_is_archived_after_episodes_json_is_written(app, api):
+    seen = []
+    api.bookmarks(bookmark(7))
+    api.parse(7, title="Parsed title", author={"name": "Ann"})
+    api.archive(7, on_request=lambda request: (seen.append(app.episodes()), (200, {}))[1])
+    app.main("--instapaper", "listen")
+    assert [ep["url"] for ep in seen[0]] == ["https://example.com/7"]
+    assert app.synthesised == [("Parsed title", "Ann", "\n".join(PARAGRAPHS))]
+    assert api.archived() == ["/bookmarks/7/move"]
+    assert (app.out / "feed.xml").exists()
+
+
+def test_short_bookmark_body_is_made_into_an_episode_and_archived(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, body="<p>Tiny body.</p>")
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert [t for _, _, t in app.synthesised] == ["Tiny body."]
+    assert api.archived() == ["/bookmarks/7/move"]
+
+
+def test_bookmark_without_parsed_title_uses_bookmark_title(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, title=None)
+    app.main("--instapaper", "listen")
+    assert app.synthesised[0][0] == "Bookmark 7"
+
+
+def test_failing_synthesis_leaves_bookmark_unarchived(app, api):
+    app.fail_synthesis = True
+    api.bookmarks(bookmark(7))
+    api.parse(7)
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert api.archived() == []
+    assert not (app.out / "episodes.json").exists()
+
+
+def test_failing_parse_leaves_bookmark_unarchived_and_continues(app, api):
+    api.bookmarks(bookmark(7), bookmark(8))
+    api.routes[("GET", "/bookmarks/7/parse")] = (500, {"message": "boom"})
+    api.parse(8)
+    api.archive(7)
+    api.archive(8)
+    app.main("--instapaper", "listen")
+    assert api.archived() == ["/bookmarks/8/move"]
+
+
+def test_empty_extracted_text_leaves_bookmark_unarchived(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, body="<html><body></body></html>")
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [] and api.archived() == []
+
+
+def test_known_url_is_archived_without_synthesis(app, api):
+    app.out.mkdir()
+    (app.out / "episodes.json").write_text(json.dumps([{
+        "id": "x", "url": "https://example.com/7", "title": "T", "file": "x.mp3",
+        "bytes": 1, "seconds": 1, "published": "2026-01-01T00:00:00+00:00"}]))
+    api.bookmarks(bookmark(7))
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert app.synthesised == []
+    assert api.archived() == ["/bookmarks/7/move"]
+    assert [r.path for r in api.requests if r.method == "GET"] == ["/bookmarks"]
+
+
+def test_url_given_on_command_line_and_tagged_makes_one_episode(app, api):
+    api.bookmarks(bookmark(7, url="https://example.com/a"))
+    api.archive(7)
+    app.main("https://example.com/a", "--instapaper", "listen")
+    assert app.fetched == ["https://example.com/a"]
+    assert len(app.episodes()) == 1
+    assert api.archived() == ["/bookmarks/7/move"]
+
+
+def test_paywalled_and_unsupported_categories_are_skipped_not_archived(app, api):
+    api.bookmarks(bookmark(7), bookmark(8, category=2), bookmark(9, category=3))
+    api.parse(7, paywalled=True)
+    for i in (7, 8, 9):
+        api.archive(i)
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [] and api.archived() == []
+    assert not any(r.path in ("/bookmarks/8/parse", "/bookmarks/9/parse") for r in api.requests)
+
+
+def test_rate_limit_at_parse_stops_remaining_bookmarks_but_writes_feed(app, api):
+    api.bookmarks(bookmark(7), bookmark(8))
+    api.routes[("GET", "/bookmarks/7/parse")] = (429, {"message": "slow down"})
+    api.parse(8)
+    api.archive(8)
+    app.main("--instapaper", "listen")
+    assert api.archived() == []
+    assert not any(r.path == "/bookmarks/8/parse" for r in api.requests)
+    assert (app.out / "feed.xml").exists()
+
+
+def test_archive_error_is_not_fatal(app, api):
+    api.bookmarks(bookmark(7), bookmark(8))
+    api.parse(7)
+    api.parse(8)
+    api.routes[("POST", "/bookmarks/7/move")] = (500, {"message": "boom"})
+    api.archive(8)
+    app.main("--instapaper", "listen")
+    assert len(app.episodes()) == 2
+    assert api.archived() == ["/bookmarks/7/move", "/bookmarks/8/move"]
+
+
+def test_missing_token_exits_before_anything_starts(app, api, monkeypatch, capsys):
+    monkeypatch.delenv("INSTAPAPER_TOKEN")
+    with pytest.raises(SystemExit) as err:
+        app.main("--instapaper", "listen")
+    assert err.value.code != 0
+    assert "INSTAPAPER_TOKEN" in capsys.readouterr().err
+    assert app.pools == 0 and app.synthesised == [] and api.requests == []
+
+
+def test_401_exits_before_anything_starts(app, api, capsys):
+    api.routes[("GET", "/bookmarks")] = (401, {"message": "bad token"})
+    with pytest.raises(SystemExit) as err:
+        app.main("--instapaper", "listen")
+    assert err.value.code != 0
+    assert "revoked" in str(err.value.code)
+    assert app.pools == 0 and app.synthesised == []
+
+
+def test_429_on_listing_still_processes_urls(app, api, capsys):
+    api.routes[("GET", "/bookmarks")] = (429, {"message": "slow down"})
+    app.main("https://example.com/a", "--instapaper", "listen")
+    assert len(app.episodes()) == 1
+    assert "429" in capsys.readouterr().err
+
+
+def test_url_only_mode_needs_no_token_and_makes_no_api_calls(app, api, monkeypatch):
+    monkeypatch.delenv("INSTAPAPER_TOKEN")
+    app.main("https://example.com/a")
+    assert [ep["url"] for ep in app.episodes()] == ["https://example.com/a"]
+    assert api.requests == []
+
+
+def test_no_urls_and_no_instapaper_is_a_usage_error(app, capsys):
+    with pytest.raises(SystemExit) as err:
+        app.main()
+    assert err.value.code == 2
+    assert "--instapaper" in capsys.readouterr().err
