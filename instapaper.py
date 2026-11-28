@@ -1,0 +1,91 @@
+"""Minimal Instapaper API client: standard library only."""
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+API = "https://www.instapaper.com/api/2"
+
+
+class InstapaperError(Exception):
+    def __init__(self, status, message):
+        super().__init__(f"Instapaper {status}: {message}")
+        self.status = status
+
+
+def _request(token, method, path, body=None):
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json",
+               "User-Agent": "articles2pod"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(API + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as e:
+        try:
+            message = json.load(e)["message"]
+        except (ValueError, KeyError, TypeError):
+            message = e.reason
+        raise InstapaperError(e.code, message) from e
+    return json.loads(raw) if raw else None
+
+
+def tagged(token, tag):
+    found = []
+    while True:
+        query = urllib.parse.urlencode(
+            {"section": "tag", "tag": tag, "limit": 500, "offset": len(found)})
+        page = _request(token, "GET", f"/bookmarks?{query}")
+        found += page["bookmarks"]
+        if not page["bookmarks"] or len(found) >= page["total"]:
+            return found
+
+
+def parse(token, bookmark_id):
+    result = _request(token, "GET", f"/bookmarks/{bookmark_id}/parse")
+    meta, content = result["metadata"], result["content"]
+    author = (meta.get("author") or {}).get("name") or None
+    return meta.get("title"), author, content["body"], bool(content.get("paywalled"))
+
+
+def archive(token, bookmark_id):
+    _request(token, "POST", f"/bookmarks/{bookmark_id}/move", {"section": "archive"})
+
+
+class _TextParser(HTMLParser):
+    BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "div", "br",
+              "tr", "td", "th"}
+    HIDDEN = {"script", "style"}
+
+    def __init__(self):
+        super().__init__()
+        self.lines, self.hidden = [""], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.HIDDEN:
+            self.hidden += 1
+        elif tag in self.BLOCKS:
+            self.lines.append("")
+
+    def handle_endtag(self, tag):
+        if tag in self.HIDDEN:
+            self.hidden -= 1
+        elif tag in self.BLOCKS:
+            self.lines.append("")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.lines[-1] += data
+
+
+def text(html):
+    """Plain text from the parsed HTML: one line per block element, inline tags stay in the line."""
+    parser = _TextParser()
+    parser.feed(html)
+    parser.close()
+    lines = (" ".join(line.split()) for line in parser.lines)
+    return "\n".join(line for line in lines if line)
