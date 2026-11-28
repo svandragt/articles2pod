@@ -107,7 +107,10 @@ def add_episode(pool, args, db_path, episodes, url, title, author, text):
         "bytes": mp3.stat().st_size, "seconds": round(len(audio) / SAMPLE_RATE),
         "published": datetime.now(timezone.utc).isoformat(),
     })
-    db_path.write_text(json.dumps(episodes, indent=2))
+    # write then rename, so a crash mid-write cannot leave a truncated episodes.json
+    tmp = db_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(episodes, indent=2))
+    os.replace(tmp, db_path)
 
 
 def write_feed(out, base_url, episodes, feed_title):

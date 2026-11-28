@@ -321,6 +321,26 @@ def test_two_tagged_bookmarks_with_one_url_make_one_episode(app, api):
     assert api.archived() == ["/bookmarks/7/move", "/bookmarks/8/move"]
 
 
+def test_crash_while_writing_episodes_json_keeps_the_old_file(app, api, monkeypatch):
+    app.out.mkdir()
+    old = json.dumps([{"id": "x", "url": "https://example.com/old", "title": "T", "file": "x.mp3",
+                       "bytes": 1, "seconds": 1, "published": "2026-01-01T00:00:00+00:00"}])
+    (app.out / "episodes.json").write_text(old)
+    api.bookmarks(bookmark(7))
+    api.parse(7)
+    api.archive(7)
+
+    def half_write(path, data, *args, **kwargs):
+        with open(path, "w") as f:
+            f.write(data[:10])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(articles2pod.Path, "write_text", half_write)
+    app.main("--instapaper", "listen")
+    assert (app.out / "episodes.json").read_text() == old
+    assert api.archived() == []
+
+
 def test_bookmark_without_archived_field_is_processed(app, api):
     b = bookmark(7)
     del b["archived"]
