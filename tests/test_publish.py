@@ -124,3 +124,10 @@ def test_mp3_encode_moves_the_file_into_place(tmp_path, monkeypatch):
     articles2pod.write_mp3(articles2pod.np.zeros(10, dtype="float32"), mp3, "T")
     assert mp3.read_bytes() == b"partial mp3"
     assert [p.name for p in tmp_path.iterdir()] == ["abc.mp3"]
+
+
+def test_make_run_passes_a_multi_word_tag_as_one_argument():
+    root = SCRIPT.parent
+    out = subprocess.run(["make", "-n", "-C", str(root), "run", "TAG=long reads"],
+                         capture_output=True, text=True, check=True).stdout
+    assert '--instapaper "long reads"' in out

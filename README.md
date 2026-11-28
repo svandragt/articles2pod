@@ -80,7 +80,7 @@ You can combine article URLs and `--instapaper` in one run.
 
 ## Publish to your own server
 
-Podcast apps such as Overcast fetch the feed from their own servers, so the feed must be on a public HTTPS address. The server needs SSH access and `rsync`.
+Podcast apps such as Overcast fetch the feed from their own servers, so the feed must be on a public HTTPS address. You need SSH access to the server, and rsync 3.2.3 or later on both your computer and the server.
 
 1. Create a random path:
 
@@ -98,7 +98,7 @@ Podcast apps such as Overcast fetch the feed from their own servers, so the feed
    ```
 
 3. Run `make run`. It makes episodes from the bookmarks tagged `listen` (use `make run TAG=other` for another tag), then uploads the directory. To upload without making episodes, run `make publish`.
-4. Subscribe to `$PODCAST_BASE_URL/feed.xml` in your podcast app.
+4. In your podcast app, subscribe to the `PODCAST_BASE_URL` from step 2 followed by `/feed.xml`, for example `https://example.com/podcast/<random>/feed.xml`.
 
 The path is what keeps the feed private, because it contains other people's articles. Don't share it, and don't submit the feed to a podcast directory.
 
