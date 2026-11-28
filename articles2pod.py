@@ -156,7 +156,8 @@ def main():
     bookmarks = []
     if args.instapaper:
         try:
-            bookmarks = instapaper.tagged(token, args.instapaper)
+            # the tag section also lists archived bookmarks, which are already done
+            bookmarks = [b for b in instapaper.tagged(token, args.instapaper) if not b["archived"]]
         except instapaper.InstapaperError as e:
             if e.status == 401:
                 sys.exit("Instapaper token missing, unknown or revoked: check INSTAPAPER_TOKEN")

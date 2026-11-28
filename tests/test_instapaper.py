@@ -207,9 +207,18 @@ def app(api, monkeypatch, tmp_path):
     return run
 
 
-def bookmark(bookmark_id, category=0, url=None):
+def bookmark(bookmark_id, category=0, url=None, archived=False):
     return {"id": bookmark_id, "url": url or f"https://example.com/{bookmark_id}",
-            "title": f"Bookmark {bookmark_id}", "author": "", "category": category}
+            "title": f"Bookmark {bookmark_id}", "author": "", "category": category,
+            "archived": archived}
+
+
+def test_archived_bookmark_is_left_alone(app, api):
+    # section=tag also lists archived bookmarks; without this, every run re-archives them
+    api.bookmarks(bookmark(7, archived=True))
+    app.main("--instapaper", "listen")
+    assert app.synthesised == []
+    assert [r.path for r in api.requests] == ["/bookmarks"]
 
 
 def test_successful_bookmark_is_archived_after_episodes_json_is_written(app, api):
