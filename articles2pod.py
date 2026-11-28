@@ -164,9 +164,10 @@ def main():
         except instapaper.InstapaperError as e:
             if e.status == 401:
                 sys.exit("Instapaper token missing, unknown or revoked: check INSTAPAPER_TOKEN")
-            if e.status != 429:
-                raise
             print(f"{e}; skipping Instapaper bookmarks this run", file=sys.stderr)
+        except OSError as e:  # network errors and timeouts
+            print(f"Instapaper unreachable: {e}; skipping Instapaper bookmarks this run",
+                  file=sys.stderr)
 
     # lang_code must match the voice prefix: 'b' = British English, 'a' = American
     # spawn, not fork: forking a process that has loaded torch can deadlock its thread pools

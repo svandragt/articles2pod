@@ -409,6 +409,20 @@ def test_429_on_listing_still_processes_urls(app, api, capsys):
     assert "429" in capsys.readouterr().err
 
 
+def test_server_error_on_listing_still_processes_urls(app, api, capsys):
+    api.routes[("GET", "/bookmarks")] = (503, {"error": {"code": 0, "message": "down"}})
+    app.main("https://example.com/a", "--instapaper", "listen")
+    assert len(app.episodes()) == 1
+    assert "503" in capsys.readouterr().err
+
+
+def test_network_error_on_listing_still_processes_urls(app, monkeypatch, capsys):
+    monkeypatch.setattr(instapaper, "API", "http://127.0.0.1:9/api/2")  # discard port: refused
+    app.main("https://example.com/a", "--instapaper", "listen")
+    assert len(app.episodes()) == 1
+    assert "skipping Instapaper bookmarks" in capsys.readouterr().err
+
+
 def test_url_only_mode_needs_no_token_and_makes_no_api_calls(app, api, monkeypatch):
     monkeypatch.delenv("INSTAPAPER_TOKEN")
     app.main("https://example.com/a")
