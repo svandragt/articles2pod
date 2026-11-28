@@ -136,6 +136,10 @@ def test_text_drops_script_style_and_empty_blocks():
     assert instapaper.text(html) == "Kept."
 
 
+def test_text_ignores_a_stray_closing_tag():
+    assert instapaper.text("<p>One</p></style><p>Two</p></script><p>Three</p>") == "One\nTwo\nThree"
+
+
 def test_text_of_empty_html_is_empty():
     assert instapaper.text("<html><body></body></html>") == ""
 
@@ -296,6 +300,28 @@ def test_url_given_on_command_line_and_tagged_makes_one_episode(app, api):
     app.main("https://example.com/a", "--instapaper", "listen")
     assert app.fetched == ["https://example.com/a"]
     assert len(app.episodes()) == 1
+    assert api.archived() == ["/bookmarks/7/move"]
+
+
+def test_two_tagged_bookmarks_with_one_url_make_one_episode(app, api):
+    api.bookmarks(bookmark(7, url="https://example.com/a"), bookmark(8, url="https://example.com/a"))
+    api.parse(7)
+    api.archive(7)
+    api.archive(8)
+    app.main("--instapaper", "listen")
+    assert len(app.synthesised) == 1
+    assert len(app.episodes()) == 1
+    assert api.archived() == ["/bookmarks/7/move", "/bookmarks/8/move"]
+
+
+def test_bookmark_without_archived_field_is_processed(app, api):
+    b = bookmark(7)
+    del b["archived"]
+    api.bookmarks(b)
+    api.parse(7)
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert len(app.synthesised) == 1
     assert api.archived() == ["/bookmarks/7/move"]
 
 

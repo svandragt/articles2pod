@@ -73,7 +73,7 @@ class _TextParser(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag in self.HIDDEN:
-            self.hidden -= 1
+            self.hidden = max(0, self.hidden - 1)  # a stray closing tag must not hide the rest
         elif tag in self.BLOCKS:
             self.lines.append("")
 

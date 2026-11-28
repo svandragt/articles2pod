@@ -157,7 +157,7 @@ def main():
     if args.instapaper:
         try:
             # the tag section also lists archived bookmarks, which are already done
-            bookmarks = [b for b in instapaper.tagged(token, args.instapaper) if not b["archived"]]
+            bookmarks = [b for b in instapaper.tagged(token, args.instapaper) if not b.get("archived")]
         except instapaper.InstapaperError as e:
             if e.status == 401:
                 sys.exit("Instapaper token missing, unknown or revoked: check INSTAPAPER_TOKEN")
@@ -202,6 +202,7 @@ def main():
                 title = title or bookmark.get("title") or url
                 print(f"reading: {title}")
                 add_episode(pool, args, db_path, episodes, url, title, author, text)
+                known.add(url)
             # archive only once the episode is in episodes.json, so a failure is retried next run
             instapaper.archive(token, bookmark["id"])
             print(f"archived: {url}")
