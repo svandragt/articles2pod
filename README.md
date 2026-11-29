@@ -103,7 +103,7 @@ Podcast apps such as Overcast fetch the feed from their own servers, so the feed
 
 The path is what keeps the feed private, because it contains other people's articles. Don't share it, and don't submit the feed to a podcast directory.
 
-The upload sends the MP3s before the feed, and doesn't send `episodes.json`. If an upload fails, run `make publish` to try again.
+The upload sends only the MP3s, then `feed.xml`. Other files in the directory, such as `episodes.json`, stay on your machine. If an upload fails, run `make publish` to try again.
 
 ## Run the tests
 

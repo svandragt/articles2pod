@@ -146,3 +146,13 @@ def test_make_run_checks_podcast_dest_before_converting():
     out = subprocess.run(["make", "-n", "-C", str(root), "run"],
                          capture_output=True, text=True, check=True).stdout
     assert out.index("PODCAST_DEST:?") < out.index("uv run articles2pod.py")
+
+
+def test_make_run_ignores_an_inherited_podcast_dest(tmp_path):
+    config = tmp_path / ".config" / "articles2pod"
+    config.mkdir(parents=True)
+    (config / "publish.env").write_text("PODCAST_BASE_URL=https://example.com/pod\n")
+    env = {**os.environ, "HOME": str(tmp_path), "PODCAST_DEST": "host:/inherited/"}
+    r = subprocess.run(["make", "-C", str(SCRIPT.parent), "run"], env=env, capture_output=True, text=True)
+    assert r.returncode != 0
+    assert "PODCAST_DEST" in r.stderr and "articles2pod.py" not in r.stderr
