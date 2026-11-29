@@ -179,6 +179,12 @@ def test_retag_without_old_tag_on_bookmark_only_adds(api):
     assert api.retagged()[0][1] == {"remove_tags": [], "add_tags": [{"name": "listen-archived"}]}
 
 
+def test_retag_matches_the_old_tag_ignoring_case(api):
+    api.archive(7)
+    instapaper.retag("tok", {"id": 7, "tags": [{"id": 3, "name": "listen"}]}, "Listen", "Listen-archived")
+    assert api.retagged()[0][1]["remove_tags"] == [{"id": 3}]
+
+
 def test_error_carries_status_and_message(api):
     api.routes[("GET", "/bookmarks")] = (429, {"error": {"code": 0, "message": "slow down"}})
     with pytest.raises(instapaper.InstapaperError, match="slow down") as err:

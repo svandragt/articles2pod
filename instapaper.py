@@ -57,7 +57,7 @@ def archive(token, bookmark_id):
 
 
 def retag(token, bookmark, old, new):
-    remove = [{"id": t["id"]} for t in bookmark.get("tags", []) if t["name"] == old]
+    remove = [{"id": t["id"]} for t in bookmark.get("tags", []) if t["name"].lower() == old.lower()]
     _request(token, "POST", f"/bookmarks/{bookmark['id']}/tags",
              {"remove_tags": remove, "add_tags": [{"name": new}]})
 

@@ -62,8 +62,8 @@ def test_two_calls_feed_last(env, args, out):
     r = run(env, *args)
     assert r.returncode == 0, r.stderr
     assert calls(env) == [
-        ["-a", "--mkpath", "--exclude", "feed.xml", "--exclude", "episodes.json",
-         "--exclude", "*.tmp", f"{out}/", DEST],
+        # only MP3s: a stray file in the output directory must not become public
+        ["-a", "--mkpath", "--include", "*.mp3", "--exclude", "*", f"{out}/", DEST],
         ["-a", f"{out}/feed.xml", DEST],
     ]
     assert f"published: {DEST}" in r.stdout
@@ -139,3 +139,10 @@ def test_make_run_quotes_the_config_path_for_a_home_with_spaces():
                          capture_output=True, text=True, check=True).stdout
     assert '. "/home/a b/.config/articles2pod/publish.env"' in out
     assert 'cat "/home/a b/.config/articles2pod/token"' in out
+
+
+def test_make_run_checks_podcast_dest_before_converting():
+    root = SCRIPT.parent
+    out = subprocess.run(["make", "-n", "-C", str(root), "run"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.index("PODCAST_DEST:?") < out.index("uv run articles2pod.py")
