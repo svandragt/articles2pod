@@ -59,7 +59,7 @@ def image_credit(line):
 
 
 def drop_credits(text):
-    return "\n".join(line for line in text.split("\n") if not image_credit(line))
+    return "\n".join(line for line in text.split("\n") if not image_credit(line)).strip()
 
 
 def fetch_article(url):

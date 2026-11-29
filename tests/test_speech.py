@@ -72,3 +72,9 @@ def test_fetch_article_of_only_image_credits_has_no_readable_text(monkeypatch):
     fake_trafilatura(monkeypatch, "Featured Image: X/Shutterstock.")
     with pytest.raises(RuntimeError, match="no readable text"):
         fetch_article("https://example.com/a")
+
+
+def test_fetch_article_of_credits_between_blank_lines_has_no_readable_text(monkeypatch):
+    fake_trafilatura(monkeypatch, "Photo: A.\n\nPhoto: B.\n\nPhoto: C.")
+    with pytest.raises(RuntimeError, match="no readable text"):
+        fetch_article("https://example.com/a")
