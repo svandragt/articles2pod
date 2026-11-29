@@ -54,7 +54,8 @@ _voices = {}  # voice spec -> style tensor, per worker
 
 
 def image_credit(line):
-    return bool(re.match(r"\(?(featured image|(image|photo|picture) credits?|photo):", line, re.I))
+    # a credit is a short line; a long paragraph that starts "Photo:" is article text
+    return len(line) <= 120 and bool(re.match(r"\(?(featured image|(image|photo|picture) credits?|photo):", line, re.I))
 
 
 def drop_credits(text):

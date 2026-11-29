@@ -51,7 +51,8 @@ def test_image_credit(line):
     assert image_credit(line)
 
 
-@pytest.mark.parametrize("line", ["The photo: a blur.", "Featured images load lazily.", ""])
+@pytest.mark.parametrize("line", ["The photo: a blur.", "Featured images load lazily.", "",
+                                  "Photo: " + "a long paragraph that only starts like a credit. " * 3])
 def test_not_image_credit(line):
     assert not image_credit(line)
 
