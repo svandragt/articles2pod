@@ -45,6 +45,8 @@ uv run articles2pod.py https://example.com/some-article \
 
 Only voices whose names start with `b` (British English) or `a` (American English) work. The default voice is `bf_emma`.
 
+You can also blend voices by weight, for example `--voice bf_emma:0.4,af_heart:0.6`. The first voice in the list sets the accent. To change the speaking rate, use `--speed`, for example `--speed 0.95`.
+
 ## Read articles from Instapaper
 
 To turn Instapaper bookmarks into episodes, tag them in Instapaper and pass the tag to the script.

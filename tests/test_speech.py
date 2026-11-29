@@ -1,0 +1,40 @@
+import numpy as np
+import pytest
+
+from articles2pod import parse_voice, pause_after
+
+
+def test_single_voice():
+    assert parse_voice("bf_emma") == [("bf_emma", 1.0)]
+
+
+def test_blend_weights_are_normalised():
+    assert parse_voice("af_heart:3, bf_emma:1") == [("af_heart", 0.75), ("bf_emma", 0.25)]
+
+
+def test_unweighted_blend_is_even():
+    assert parse_voice("af_heart,bf_emma") == [("af_heart", 0.5), ("bf_emma", 0.5)]
+
+
+@pytest.mark.parametrize("spec", ["", "af_heart:0", "af_heart:x"])
+def test_bad_voice(spec):
+    with pytest.raises(ValueError):
+        parse_voice(spec)
+
+
+class Fixed:
+    def uniform(self, low, high):
+        return 1.0
+
+
+def test_pauses():
+    assert pause_after("Title, by Ann.", True, Fixed()) == 1.2
+    assert pause_after("A heading", False, Fixed()) == 1.0
+    assert pause_after("A sentence.", False, Fixed()) == 0.7
+    assert pause_after("x" * 100, False, Fixed()) == 0.7
+
+
+def test_pauses_vary_a_little():
+    rng = np.random.default_rng(0)
+    pauses = {pause_after("A sentence.", False, rng) for _ in range(5)}
+    assert len(pauses) == 5 and all(0.59 < p < 0.81 for p in pauses)
