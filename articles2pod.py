@@ -12,6 +12,10 @@ INSTAPAPER_TOKEN environment variable.
 
 System requirement: ffmpeg. (espeak-ng comes bundled via the espeakng-loader package.)
 Re-running is safe: URLs already in episodes.json are skipped.
+
+--review writes each new article's text to OUT/review/<id>.txt and stops, without synthesis or
+archiving. Edit those files (line 1 the title, line 2 the author, then a blank line and the text),
+then run again without --review: an episode uses its review file instead of a fresh extraction.
 """
 import argparse
 import hashlib
@@ -59,6 +63,28 @@ def fetch_article(url):
     title = meta.title if meta and meta.title else url
     author = meta.author if meta and meta.author else None
     return title, author, text
+
+
+def episode_id(url):
+    return hashlib.sha1(url.encode()).hexdigest()[:12]
+
+
+def review_path(out, url):
+    return out / "review" / f"{episode_id(url)}.txt"
+
+
+def write_review(path, title, author, text):
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"{title}\n{author or ''}\n\n{text}\n")
+
+
+def read_review(path):
+    """(title, author, text) from a review file, or None if there is none."""
+    if not path.exists():
+        return None
+    title, _, rest = path.read_text().partition("\n")
+    author, _, text = rest.partition("\n")
+    return title.strip(), author.strip() or None, text.strip()
 
 
 def to_numpy(audio):
@@ -144,7 +170,7 @@ def write_mp3(audio, path, title):
 
 def add_episode(pool, args, db_path, episodes, url, title, author, text):
     audio = synthesise(pool, args.voice, title, author, text)
-    ep_id = hashlib.sha1(url.encode()).hexdigest()[:12]
+    ep_id = episode_id(url)
     mp3 = args.out / f"{ep_id}.mp3"
     write_mp3(audio, mp3, title)
     episodes.append({
@@ -156,6 +182,7 @@ def add_episode(pool, args, db_path, episodes, url, title, author, text):
     tmp = db_path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(episodes, indent=2))
     os.replace(tmp, db_path)
+    review_path(args.out, url).unlink(missing_ok=True)
 
 
 def write_feed(out, base_url, episodes, feed_title):
@@ -191,6 +218,8 @@ def main():
                    "or a weighted blend such as af_heart:0.7,bf_emma:0.3")
     p.add_argument("--speed", type=float, default=1.0, help="speaking rate, e.g. 0.95 or 1.05")
     p.add_argument("--title", default="My reading list")
+    p.add_argument("--review", action="store_true", help="write each new article's text to "
+                   "OUT/review/ for editing, then stop; the next run without --review uses it")
     args = p.parse_args()
     if not args.urls and not args.instapaper:
         p.error("give at least one URL or --instapaper TAG")
@@ -223,15 +252,29 @@ def main():
 
     # lang_code follows the (first) voice's prefix: 'b' = British English, 'a' = American
     # spawn, not fork: forking a process that has loaded torch can deadlock its thread pools
-    pool = multiprocessing.get_context("spawn").Pool(
+    pool = None if args.review else multiprocessing.get_context("spawn").Pool(
         WORKERS, initializer=init_worker, initargs=(args.voice[0], args.speed))
+
+    def stage(url, title, author, text):
+        """In --review mode write the review file and return True: the caller stops there."""
+        if not args.review:
+            return False
+        path = review_path(args.out, url)
+        if not path.exists():  # never overwrite a file someone may have edited
+            write_review(path, title, author, text)
+        print(f"review: {path}")
+        return True
 
     for url in args.urls:
         if url in known:
             print(f"skip (done): {url}")
             continue
         try:
-            title, author, text = fetch_article(url)
+            title, author, text = read_review(review_path(args.out, url)) or fetch_article(url)
+            if stage(url, title, author, text):
+                continue
+            if not text:
+                raise RuntimeError(f"review file has no text: {review_path(args.out, url)}")
             print(f"reading: {title}")
             add_episode(pool, args, db_path, episodes, url, title, author, text)
         except Exception as e:
@@ -249,17 +292,25 @@ def main():
                 print(f"skip (category {bookmark['category']}): {url}")
                 continue
             else:
-                title, author, html, paywalled = instapaper.parse(token, bookmark["id"])
-                if paywalled:
-                    print(f"skip (paywalled): {url}")
-                    continue
-                text = instapaper.text(html)
+                reviewed = read_review(review_path(args.out, url))
+                if reviewed:
+                    title, author, text = reviewed
+                else:
+                    title, author, html, paywalled = instapaper.parse(token, bookmark["id"])
+                    if paywalled:
+                        print(f"skip (paywalled): {url}")
+                        continue
+                    text = instapaper.text(html)
+                    title = title or bookmark.get("title") or url
                 if not text:
                     raise RuntimeError(f"no readable text in {url}")
-                title = title or bookmark.get("title") or url
+                if stage(url, title, author, text):
+                    continue
                 print(f"reading: {title}")
                 add_episode(pool, args, db_path, episodes, url, title, author, text)
                 known.add(url)
+            if args.review:
+                continue
             # archive only once the episode is in episodes.json, so a failure is retried next run
             instapaper.archive(token, bookmark["id"])
             print(f"archived: {url}")
@@ -271,6 +322,8 @@ def main():
         except Exception as e:
             print(f"failed: {url}: {e}", file=sys.stderr)
 
+    if args.review:
+        return
     pool.close()
     write_feed(args.out, base_url, episodes, args.title)
     print(f"feed: {base_url}/feed.xml")

@@ -128,9 +128,14 @@ def test_text_keeps_a_short_body():
 
 def test_text_splits_figures_sections_and_definition_lists():
     html = ("<figure><img src='x'><figcaption>Cap</figcaption></figure>tail"
-            "<section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y"
-            "<table><caption>C</caption></table>")
-    assert instapaper.text(html) == "Cap\ntail\nS\nA\nT\nD\nx\ny\nC"
+            "<section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y")
+    assert instapaper.text(html) == "Cap\ntail\nS\nA\nT\nD\nx\ny"
+
+
+def test_text_drops_tables_and_lines_without_letters():
+    html = ("<p>Before.</p><table><caption>C</caption><tr><th>Region</th><td>25%</td></tr></table>"
+            "<div>79%</div><div>1,410</div><div>≈4.4 mo</div><p>After.</p>")
+    assert instapaper.text(html) == "Before.\n≈4.4 mo\nAfter."
 
 
 def test_text_inline_tags_do_not_split_a_line():
@@ -494,3 +499,120 @@ def test_no_urls_and_no_instapaper_is_a_usage_error(app, capsys):
         app.main()
     assert err.value.code == 2
     assert "--instapaper" in capsys.readouterr().err
+
+
+def test_text_drops_share_follow_and_newsletter_lines():
+    html = ("<p>Share this article</p><p>0</p><p>Join the conversation</p><p>Follow us</p>"
+            "<p>Add us as a preferred source on Google</p><p>Subscribe to our newsletter</p>"
+            "<p>Real text.</p><p>We share this view in 3 ways.</p>")
+    assert instapaper.text(html) == "Real text.\nWe share this view in 3 ways."
+
+
+def test_text_drops_nav_forms_and_buttons():
+    html = ("<nav><a>Home</a></nav><p>Kept.</p><form>Form content</form><button>Go</button>"
+            "<aside>Ad</aside>")
+    assert instapaper.text(html) == "Kept."
+
+
+def test_text_drops_social_links_video_embeds_and_image_credits():
+    html = ("<p>Facebook</p><p>X</p><p>Whatsapp</p><p>Latest Videos FromMusicRadar</p>"
+            "<p>Watch full video here:</p><p>Get the MusicRadar Newsletter</p>"
+            "<p>Want all the news, direct to your inbox? Sign up here.</p>"
+            "<p>(Image credit: Getty Images)</p><p>Self Control (Official Music Video) - YouTube</p>"
+            "<p>Watch On</p><p>Play C, then X.</p>")
+    assert instapaper.text(html) == "Play C, then X."
+
+
+# --review: write the text for a person to edit, then use the edited text next run.
+
+
+def test_review_writes_text_without_synthesis_or_archiving(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, title="Parsed title", author={"name": "Ann"})
+    api.archive(7)
+    app.main("--instapaper", "listen", "--review")
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    assert path.read_text() == "Parsed title\nAnn\n\n" + "\n".join(PARAGRAPHS) + "\n"
+    assert app.synthesised == [] and api.archived() == [] and app.pools == 0
+    assert not (app.out / "episodes.json").exists()
+
+
+def test_edited_review_file_is_used_then_removed(app, api):
+    api.bookmarks(bookmark(7))
+    api.archive(7)
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    path.parent.mkdir(parents=True)
+    path.write_text("Fixed title\n\n\nOnly this.\n")
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [("Fixed title", None, "Only this.")]
+    assert "/bookmarks/7/parse" not in [r.path for r in api.requests]
+    assert api.archived() == ["/bookmarks/7/move"]
+    assert not path.exists()
+
+
+def test_review_keeps_an_edited_file(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7)
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    path.parent.mkdir(parents=True)
+    path.write_text("Mine\n\n\nEdited.\n")
+    app.main("--instapaper", "listen", "--review")
+    assert path.read_text() == "Mine\n\n\nEdited.\n"
+
+
+def test_review_file_emptied_of_text_makes_no_episode(app, api):
+    api.bookmarks(bookmark(7))
+    api.archive(7)
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    path.parent.mkdir(parents=True)
+    path.write_text("Title\n\n\n")
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [] and api.archived() == []
+
+
+def test_review_works_for_urls_too(app, api):
+    app.main("https://example.com/a", "--review")
+    path = articles2pod.review_path(app.out, "https://example.com/a")
+    assert path.read_text().startswith("Fetched title\n\n\n")
+    path.write_text("Fetched title\n\n\nShorter.\n")
+    app.main("https://example.com/a")
+    assert app.synthesised == [("Fetched title", None, "Shorter.")]
+    assert app.fetched == ["https://example.com/a"]
+
+
+def test_text_drops_lines_that_are_mostly_links():
+    html = ('<ul><li>Here are the <a href="/p">best digital pianos for beginners</a></li>'
+            '<li><a href="/a">Daniel Griffiths</a></li></ul>'
+            '<p>Read <a href="/r">the full report</a>.</p>'
+            '<p>See <a href="/x">this</a> and that in a sentence that runs on</p>'
+            '<h2><a href="#s">A linked heading</a></h2><p><a name="top">Anchor, not link</a></p>')
+    assert instapaper.text(html) == ("Read the full report.\n"
+                                     "See this and that in a sentence that runs on\n"
+                                     "A linked heading\nAnchor, not link")
+
+
+def test_text_drops_list_items_a_third_linked_but_keeps_paragraphs():
+    html = ('<li>Explore our pick of the <a href="/c">best Casio keyboards</a></li>'
+            '<li>Use the uv tool to install <a href="/u">dependencies</a></li>'
+            '<p>Explore our pick of the <a href="/c">best Casio keyboards</a></p>')
+    assert instapaper.text(html) == ("Use the uv tool to install dependencies\n"
+                                     "Explore our pick of the best Casio keyboards")
+
+
+def test_text_drops_furniture_found_in_saved_articles():
+    junk = ["29 min read", "Link Copied!", "Loading …", "Sorry, no results were found.",
+            "Your browser does not support the audio element.", "Playback speed:", "REG AD",
+            "Video Ad Feedback", "2:30 • Source: CNN", "© Copyright 2026 by Armin Ronacher.",
+            "© 2026 Kiatoto. All rights reserved.", "This entry was tagged ai, engineering and thoughts",
+            "A rack of disks. Photo courtesy Floppy Disk Fever", "Illustration by Katharina Brenner",
+            "close Cancel email link share Share bookmark Save"]
+    kept = ["Copying files is slow.", "The ad market collapsed in 2023.",
+            "He saved the link and shared it by email with the team."]
+    html = "".join(f"<p>{line}</p>" for line in junk + kept)
+    assert instapaper.text(html) == "\n".join(kept)
+
+
+def test_text_keeps_list_context_for_a_block_inside_a_list_item():
+    html = ('<ul><li><p>Explore our pick of the <a href="/c">best Casio keyboards</a></p></li></ul>'
+            '<p>Explore our pick of the <a href="/c">best Casio keyboards</a></p>')
+    assert instapaper.text(html) == "Explore our pick of the best Casio keyboards"
