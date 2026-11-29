@@ -53,11 +53,19 @@ _speed = 1.0
 _voices = {}  # voice spec -> style tensor, per worker
 
 
+def image_credit(line):
+    return bool(re.match(r"\(?(featured image|(image|photo|picture) credits?|photo):", line, re.I))
+
+
+def drop_credits(text):
+    return "\n".join(line for line in text.split("\n") if not image_credit(line))
+
+
 def fetch_article(url):
     html = trafilatura.fetch_url(url)
     if not html:
         raise RuntimeError(f"could not fetch {url}")
-    text = trafilatura.extract(html, include_comments=False, include_tables=False)
+    text = drop_credits(trafilatura.extract(html, include_comments=False, include_tables=False) or "")
     if not text:
         raise RuntimeError(f"no readable text in {url}")
     meta = trafilatura.extract_metadata(html)
@@ -139,13 +147,9 @@ def silence(seconds):
     return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
 
 
-def image_credit(line):
-    return bool(re.match(r"\(?(featured image|(image|photo|picture) credit|photo):", line, re.I))
-
-
 def synthesise(pool, voice, title, author, text):
     intro = title + (f", by {author}." if author else ".")
-    paragraphs = [intro] + [p for p in text.split("\n") if p.strip() and not image_credit(p)]
+    paragraphs = [intro] + [p for p in text.split("\n") if p.strip()]
     rng = np.random.default_rng(len(text))  # same article, same pauses
     chunks = []
     # imap returns results in input order, so paragraphs stay in sequence
@@ -305,7 +309,7 @@ def main():
                     if paywalled:
                         print(f"skip (paywalled): {url}")
                         continue
-                    text = instapaper.text(html)
+                    text = drop_credits(instapaper.text(html))
                     title = title or bookmark.get("title") or url
                 if not text:
                     raise RuntimeError(f"no readable text in {url}")

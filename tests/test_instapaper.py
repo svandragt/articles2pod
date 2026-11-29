@@ -341,6 +341,14 @@ def test_failing_synthesis_leaves_bookmark_unarchived(app, api):
     assert not (app.out / "episodes.json").exists()
 
 
+def test_text_of_only_image_credits_leaves_bookmark_unarchived(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, body="<p>Featured Image: Master1305/Shutterstock.</p>")
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [] and api.archived() == []
+
+
 def test_failing_parse_leaves_bookmark_unarchived_and_continues(app, api):
     api.bookmarks(bookmark(7), bookmark(8))
     api.routes[("GET", "/bookmarks/7/parse")] = (500, {"error": {"code": 0, "message": "boom"}})

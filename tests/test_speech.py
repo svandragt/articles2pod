@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from articles2pod import image_credit, parse_voice, pause_after
+import articles2pod
+from articles2pod import fetch_article, image_credit, parse_voice, pause_after
 
 
 def test_single_voice():
@@ -44,6 +45,7 @@ def test_pauses_vary_a_little():
     "Featured Image: Master1305/Shutterstock. Source: Google.",
     "(Image credit: Getty Images)",
     "photo: Jane Doe",
+    "Photo credits: Jane Doe",
 ])
 def test_image_credit(line):
     assert image_credit(line)
@@ -52,3 +54,20 @@ def test_image_credit(line):
 @pytest.mark.parametrize("line", ["The photo: a blur.", "Featured images load lazily.", ""])
 def test_not_image_credit(line):
     assert not image_credit(line)
+
+
+def fake_trafilatura(monkeypatch, text):
+    monkeypatch.setattr(articles2pod.trafilatura, "fetch_url", lambda url: "<html></html>")
+    monkeypatch.setattr(articles2pod.trafilatura, "extract", lambda html, **kw: text)
+    monkeypatch.setattr(articles2pod.trafilatura, "extract_metadata", lambda html: None)
+
+
+def test_fetch_article_drops_image_credits(monkeypatch):
+    fake_trafilatura(monkeypatch, "Body.\nFeatured Image: X/Shutterstock.")
+    assert fetch_article("https://example.com/a")[2] == "Body."
+
+
+def test_fetch_article_of_only_image_credits_has_no_readable_text(monkeypatch):
+    fake_trafilatura(monkeypatch, "Featured Image: X/Shutterstock.")
+    with pytest.raises(RuntimeError, match="no readable text"):
+        fetch_article("https://example.com/a")
