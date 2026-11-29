@@ -67,9 +67,9 @@ To turn Instapaper bookmarks into episodes, tag them in Instapaper and pass the 
      --instapaper listen --out ./podcast --base-url https://my-server.example/podcast
    ```
 
-The script reads each tagged bookmark as Instapaper saved it, so it also works for emailed newsletters and pages that need a login. After it makes an episode, it **archives the bookmark** in Instapaper. A bookmark that already has an episode, for example because you gave its URL earlier, is archived without a new episode.
+The script reads each tagged bookmark as Instapaper saved it, so it also works for emailed newsletters and pages that need a login. After it makes an episode, it **archives the bookmark** in Instapaper and replaces its tag with the same tag plus `-archived`, for example `listen-archived`. A bookmark that already has an episode, for example because you gave its URL earlier, is archived without a new episode.
 
-If the script fails on a bookmark, the bookmark stays tagged and the next run tries it again. If Instapaper limits the number of requests (HTTP 429), the script stops reading bookmarks, and the rest wait for the next run.
+If the script fails on a bookmark, the bookmark stays tagged and the next run tries it again. If only the tag change fails, the bookmark is archived but keeps its old tag, and the script does not try the tag change again. If Instapaper limits the number of requests (HTTP 429), the script stops reading bookmarks, and the rest wait for the next run.
 
 The script skips some bookmarks and leaves them tagged:
 
@@ -80,14 +80,37 @@ The script checks skipped bookmarks again on every run. To stop that, remove the
 
 You can combine article URLs and `--instapaper` in one run.
 
-## Keep your feed private
+## Publish to your own server
 
-The feed contains other people's articles, so don't publish it. Serve the directory at an address that nobody can guess, and don't submit the feed to a podcast directory.
+Podcast apps such as Overcast fetch the feed from their own servers, so the feed must be on a public HTTPS address. You need SSH access to the server, and rsync 3.2.3 or later on both your computer and the server.
+
+1. Create a random path:
+
+   ```sh
+   openssl rand -hex 16
+   ```
+
+2. Save the destination and the public URL in `~/.config/articles2pod/publish.env`, with mode 600. Use the random path in both:
+
+   ```sh
+   mkdir -p ~/.config/articles2pod
+   install -m 600 /dev/stdin ~/.config/articles2pod/publish.env <<'EOF'
+   PODCAST_DEST=my-server:/var/www/example.com/html/podcast/<random>/
+   PODCAST_BASE_URL=https://example.com/podcast/<random>
+   EOF
+   ```
+
+3. Run `make run`. It makes episodes from the bookmarks tagged `listen` (use `make run TAG=other` for another tag), then uploads the directory. To upload without making episodes, run `make publish`.
+4. In your podcast app, subscribe to the `PODCAST_BASE_URL` from step 2 followed by `/feed.xml`, for example `https://example.com/podcast/<random>/feed.xml`.
+
+The path is what keeps the feed private, because it contains other people's articles. Don't share it, and don't submit the feed to a podcast directory.
+
+The upload sends only the MP3s, then `feed.xml`. Other files in the directory, such as `episodes.json`, stay on your machine. If an upload fails, run `make publish` to try again.
 
 ## Run the tests
 
 ```sh
-uv run pytest
+make test
 ```
 
-The tests don't need a network connection or the voice model.
+This runs `uv run pytest`. The tests don't need a network connection or the voice model.

@@ -56,6 +56,12 @@ def archive(token, bookmark_id):
     _request(token, "POST", f"/bookmarks/{bookmark_id}/move", {"section": "archive"})
 
 
+def retag(token, bookmark, old, new):
+    remove = [{"id": t["id"]} for t in bookmark.get("tags", []) if t["name"].lower() == old.lower()]
+    _request(token, "POST", f"/bookmarks/{bookmark['id']}/tags",
+             {"remove_tags": remove, "add_tags": [{"name": new}]})
+
+
 class _TextParser(HTMLParser):
     BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "div", "br",
               "tr", "td", "th", "figure", "figcaption", "section", "article", "dt", "dd", "hr",

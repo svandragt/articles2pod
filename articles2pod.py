@@ -6,7 +6,7 @@ Usage:
   INSTAPAPER_TOKEN=... uv run articles2pod.py --instapaper listen --out ./podcast --base-url ...
 
 --instapaper TAG reads every Instapaper bookmark tagged TAG, in addition to any URLs, and archives
-each bookmark it turns into an episode. Create the token at
+each bookmark it turns into an episode, replacing its tag TAG with TAG-archived. Create the token at
 https://www.instapaper.com/developers/applications ("Generate access token") and pass it in the
 INSTAPAPER_TOKEN environment variable.
 
@@ -129,14 +129,17 @@ def synthesise(pool, voice, title, author, text):
 
 
 def write_mp3(audio, path, title):
+    # encode to .tmp and rename, so an interrupted run never leaves a partial MP3 that gets published
+    tmp = path.with_suffix(".mp3.tmp")
     with tempfile.NamedTemporaryFile(suffix=".wav") as wav:
         sf.write(wav.name, audio, SAMPLE_RATE)
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", wav.name,
              "-codec:a", "libmp3lame", "-b:a", "64k", "-ac", "1",
-             "-metadata", f"title={title}", str(path)],
+             "-metadata", f"title={title}", "-f", "mp3", str(tmp)],
             check=True,
         )
+    os.replace(tmp, path)
 
 
 def add_episode(pool, args, db_path, episodes, url, title, author, text):
@@ -181,7 +184,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("urls", nargs="*")
     p.add_argument("--instapaper", metavar="TAG", help="also read the Instapaper bookmarks tagged TAG, "
-                   "then archive them (needs INSTAPAPER_TOKEN)")
+                   "then archive them and retag them TAG-archived (needs INSTAPAPER_TOKEN)")
     p.add_argument("--out", type=Path, default=Path("podcast"))
     p.add_argument("--base-url", required=True, help="public URL of the --out directory")
     p.add_argument("--voice", default="bf_emma:0.4,af_heart:0.6", help="Kokoro voice, e.g. bf_emma or af_heart, "
@@ -260,6 +263,7 @@ def main():
             # archive only once the episode is in episodes.json, so a failure is retried next run
             instapaper.archive(token, bookmark["id"])
             print(f"archived: {url}")
+            instapaper.retag(token, bookmark, args.instapaper, f"{args.instapaper}-archived")
         except instapaper.InstapaperError as e:
             print(f"failed: {url}: {e}", file=sys.stderr)
             if e.status == 429:
