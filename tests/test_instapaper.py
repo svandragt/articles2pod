@@ -274,6 +274,15 @@ def test_archived_bookmark_has_tag_replaced_with_tag_archived(app, api):
     assert [r.path for r in api.requests if r.method == "POST"] == ["/bookmarks/7/move", "/bookmarks/7/tags"]
 
 
+def test_failed_move_sends_no_retag(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7)
+    api.archive(7)
+    api.routes[("POST", "/bookmarks/7/move")] = (500, {"error": {"code": 0, "message": "boom"}})
+    app.main("--instapaper", "listen")
+    assert api.retagged() == []
+
+
 def test_short_bookmark_body_is_made_into_an_episode_and_archived(app, api):
     api.bookmarks(bookmark(7))
     api.parse(7, body="<p>Tiny body.</p>")

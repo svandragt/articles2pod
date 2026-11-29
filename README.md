@@ -67,7 +67,7 @@ To turn Instapaper bookmarks into episodes, tag them in Instapaper and pass the 
 
 The script reads each tagged bookmark as Instapaper saved it, so it also works for emailed newsletters and pages that need a login. After it makes an episode, it **archives the bookmark** in Instapaper and replaces its tag with the same tag plus `-archived`, for example `listen-archived`. A bookmark that already has an episode, for example because you gave its URL earlier, is archived without a new episode.
 
-If the script fails on a bookmark, the bookmark stays tagged and the next run tries it again. If Instapaper limits the number of requests (HTTP 429), the script stops reading bookmarks, and the rest wait for the next run.
+If the script fails on a bookmark, the bookmark stays tagged and the next run tries it again. If only the tag change fails, the bookmark is archived but keeps its old tag, and the script does not try the tag change again. If Instapaper limits the number of requests (HTTP 429), the script stops reading bookmarks, and the rest wait for the next run.
 
 The script skips some bookmarks and leaves them tagged:
 
@@ -91,6 +91,7 @@ Podcast apps such as Overcast fetch the feed from their own servers, so the feed
 2. Save the destination and the public URL in `~/.config/articles2pod/publish.env`, with mode 600. Use the random path in both:
 
    ```sh
+   mkdir -p ~/.config/articles2pod
    install -m 600 /dev/stdin ~/.config/articles2pod/publish.env <<'EOF'
    PODCAST_DEST=my-server:/var/www/example.com/html/podcast/<random>/
    PODCAST_BASE_URL=https://example.com/podcast/<random>
