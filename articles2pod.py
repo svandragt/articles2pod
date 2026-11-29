@@ -184,7 +184,7 @@ def main():
                    "then archive them (needs INSTAPAPER_TOKEN)")
     p.add_argument("--out", type=Path, default=Path("podcast"))
     p.add_argument("--base-url", required=True, help="public URL of the --out directory")
-    p.add_argument("--voice", default="bf_emma", help="Kokoro voice, e.g. bf_emma or af_heart, "
+    p.add_argument("--voice", default="bf_emma:0.4,af_heart:0.6", help="Kokoro voice, e.g. bf_emma or af_heart, "
                    "or a weighted blend such as af_heart:0.7,bf_emma:0.3")
     p.add_argument("--speed", type=float, default=1.0, help="speaking rate, e.g. 0.95 or 1.05")
     p.add_argument("--title", default="My reading list")

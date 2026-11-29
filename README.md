@@ -43,7 +43,7 @@ uv run articles2pod.py https://example.com/some-article \
   --voice bm_george --title "My listening list"
 ```
 
-Only voices whose names start with `b` (British English) or `a` (American English) work. The default voice is `bf_emma`.
+Only voices whose names start with `b` (British English) or `a` (American English) work. The default voice is `bf_emma:0.4,af_heart:0.6`, a blend with a British accent.
 
 You can also blend voices by weight, for example `--voice bf_emma:0.4,af_heart:0.6`. The first voice in the list sets the accent. To change the speaking rate, use `--speed`, for example `--speed 0.95`.
 
