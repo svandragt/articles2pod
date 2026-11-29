@@ -509,7 +509,8 @@ def test_text_drops_share_follow_and_newsletter_lines():
 
 
 def test_text_drops_nav_forms_and_buttons():
-    html = "<nav><a>Home</a></nav><p>Kept.</p><form><button>Go</button></form><aside>Ad</aside>"
+    html = ("<nav><a>Home</a></nav><p>Kept.</p><form>Form content</form><button>Go</button>"
+            "<aside>Ad</aside>")
     assert instapaper.text(html) == "Kept."
 
 
@@ -609,3 +610,9 @@ def test_text_drops_furniture_found_in_saved_articles():
             "He saved the link and shared it by email with the team."]
     html = "".join(f"<p>{line}</p>" for line in junk + kept)
     assert instapaper.text(html) == "\n".join(kept)
+
+
+def test_text_keeps_list_context_for_a_block_inside_a_list_item():
+    html = ('<ul><li><p>Explore our pick of the <a href="/c">best Casio keyboards</a></p></li></ul>'
+            '<p>Explore our pick of the <a href="/c">best Casio keyboards</a></p>')
+    assert instapaper.text(html) == "Explore our pick of the best Casio keyboards"

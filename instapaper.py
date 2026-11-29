@@ -75,13 +75,15 @@ class _TextParser(HTMLParser):
 
     def __init__(self):
         super().__init__()
-        self.lines, self.hidden, self.link = [_Line()], 0, 0
+        self.lines, self.hidden, self.link, self.items = [_Line()], 0, 0, 0
 
     def handle_starttag(self, tag, attrs):
         if tag in self.HIDDEN:
             self.hidden += 1
         elif tag in self.BLOCKS:
-            self.lines.append(_Line(heading=tag in self.HEADINGS, item=tag == "li"))
+            self.items += tag == "li"
+            # a block nested in a list item, such as <li><p>, is still part of the item
+            self.lines.append(_Line(heading=tag in self.HEADINGS, item=self.items > 0))
         elif tag == "a" and dict(attrs).get("href"):
             self.link += 1
 
@@ -89,7 +91,9 @@ class _TextParser(HTMLParser):
         if tag in self.HIDDEN:
             self.hidden = max(0, self.hidden - 1)  # a stray closing tag must not hide the rest
         elif tag in self.BLOCKS:
-            self.lines.append(_Line())
+            if tag == "li":
+                self.items = max(0, self.items - 1)
+            self.lines.append(_Line(item=self.items > 0))
         elif tag == "a":
             self.link = max(0, self.link - 1)
 
