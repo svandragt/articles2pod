@@ -130,4 +130,4 @@ def test_make_run_passes_a_multi_word_tag_as_one_argument():
     root = SCRIPT.parent
     out = subprocess.run(["make", "-n", "-C", str(root), "run", "TAG=long reads"],
                          capture_output=True, text=True, check=True).stdout
-    assert '--instapaper "long reads"' in out
+    assert '--instapaper "long reads" --out podcast ' in out
