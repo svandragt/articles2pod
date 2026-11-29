@@ -22,6 +22,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -138,9 +139,13 @@ def silence(seconds):
     return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
 
 
+def image_credit(line):
+    return bool(re.match(r"\(?(featured image|(image|photo|picture) credit|photo):", line, re.I))
+
+
 def synthesise(pool, voice, title, author, text):
     intro = title + (f", by {author}." if author else ".")
-    paragraphs = [intro] + [p for p in text.split("\n") if p.strip()]
+    paragraphs = [intro] + [p for p in text.split("\n") if p.strip() and not image_credit(p)]
     rng = np.random.default_rng(len(text))  # same article, same pauses
     chunks = []
     # imap returns results in input order, so paragraphs stay in sequence

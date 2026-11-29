@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from articles2pod import parse_voice, pause_after
+from articles2pod import image_credit, parse_voice, pause_after
 
 
 def test_single_voice():
@@ -38,3 +38,17 @@ def test_pauses_vary_a_little():
     rng = np.random.default_rng(0)
     pauses = {pause_after("A sentence.", False, rng) for _ in range(5)}
     assert len(pauses) == 5 and all(0.59 < p < 0.81 for p in pauses)
+
+
+@pytest.mark.parametrize("line", [
+    "Featured Image: Master1305/Shutterstock. Source: Google.",
+    "(Image credit: Getty Images)",
+    "photo: Jane Doe",
+])
+def test_image_credit(line):
+    assert image_credit(line)
+
+
+@pytest.mark.parametrize("line", ["The photo: a blur.", "Featured images load lazily.", ""])
+def test_not_image_credit(line):
+    assert not image_credit(line)
