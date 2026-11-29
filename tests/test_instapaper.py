@@ -506,3 +506,12 @@ def test_text_drops_share_follow_and_newsletter_lines():
 def test_text_drops_nav_forms_and_buttons():
     html = "<nav><a>Home</a></nav><p>Kept.</p><form><button>Go</button></form><aside>Ad</aside>"
     assert instapaper.text(html) == "Kept."
+
+
+def test_text_drops_social_links_video_embeds_and_image_credits():
+    html = ("<p>Facebook</p><p>X</p><p>Whatsapp</p><p>Latest Videos FromMusicRadar</p>"
+            "<p>Watch full video here:</p><p>Get the MusicRadar Newsletter</p>"
+            "<p>Want all the news, direct to your inbox? Sign up here.</p>"
+            "<p>(Image credit: Getty Images)</p><p>Self Control (Official Music Video) - YouTube</p>"
+            "<p>Watch On</p><p>Play C, then X.</p>")
+    assert instapaper.text(html) == "Play C, then X."

@@ -90,14 +90,25 @@ class _TextParser(HTMLParser):
             self.lines[-1] += data
 
 
-# A whole line that only asks the reader to share, follow or subscribe, or is a bare counter.
-_JUNK = re.compile(
-    r"\d+|(share|tweet|email|print|save|copy link)( this( article| story| post)?)?"
-    r"|(share|follow|find|like) us( on .*)?|join the (conversation|discussion)"
-    r"|add us as a preferred source.*|(subscribe|sign up)( to| for)? (our|the) newsletter.*"
-    r"|subscribe|sign up|advertisement|sponsored( content)?|read more|related( articles| stories)?"
-    r"|(\d+ )?comments?|leave a comment",
-    re.IGNORECASE)
+# A whole line that is page furniture rather than article: a share, follow or newsletter
+# prompt, a social network name, a video embed, an image credit or a bare counter.
+_JUNK = re.compile("|".join([
+    r"\d+",
+    r"(share|tweet|email|print|save|copy link)( this( article| story| post)?)?",
+    r"(share|follow|find|like) us( on .*)?",
+    r"join the (conversation|discussion)",
+    r"add us as a preferred source.*",
+    r"(subscribe|sign up)( to| for)? (our|the) newsletter.*",
+    r"get the .* newsletter",
+    r".*\bsign up here",
+    r"subscribe|sign up|advertisement|sponsored( content)?|read more",
+    r"related( articles| stories)?|(\d+ )?comments?|leave a comment",
+    r"facebook|(?-i:X)|twitter|whatsapp|pinterest|flipboard|instagram|linkedin|reddit|threads|bluesky",
+    r"latest videos from.*|watch (on|full video here)|.* - youtube",
+    r"\(?(image|photo|picture) credit:.*",
+    r"you must confirm your public display name.*",
+    r"please logout and then login again.*",
+]), re.IGNORECASE)
 
 
 def _junk(line):
