@@ -1,5 +1,6 @@
 """Minimal Instapaper API client: standard library only."""
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,7 +67,7 @@ class _TextParser(HTMLParser):
     BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "div", "br",
               "tr", "td", "th", "figure", "figcaption", "section", "article", "dt", "dd", "hr",
               "table", "caption"}
-    HIDDEN = {"script", "style"}
+    HIDDEN = {"script", "style", "nav", "aside", "footer", "form", "button", "svg", "noscript"}
 
     def __init__(self):
         super().__init__()
@@ -89,10 +90,27 @@ class _TextParser(HTMLParser):
             self.lines[-1] += data
 
 
+# A whole line that only asks the reader to share, follow or subscribe, or is a bare counter.
+_JUNK = re.compile(
+    r"\d+|(share|tweet|email|print|save|copy link)( this( article| story| post)?)?"
+    r"|(share|follow|find|like) us( on .*)?|join the (conversation|discussion)"
+    r"|add us as a preferred source.*|(subscribe|sign up)( to| for)? (our|the) newsletter.*"
+    r"|subscribe|sign up|advertisement|sponsored( content)?|read more|related( articles| stories)?"
+    r"|(\d+ )?comments?|leave a comment",
+    re.IGNORECASE)
+
+
+def _junk(line):
+    return bool(_JUNK.fullmatch(line.rstrip(".!:")))
+
+
 def text(html):
-    """Plain text from the parsed HTML: one line per block element, inline tags stay in the line."""
+    """Plain text from the parsed HTML: one line per block element, inline tags stay in the line.
+
+    Drops navigation, forms and buttons, and lines that only ask the reader to share,
+    follow or subscribe."""
     parser = _TextParser()
     parser.feed(html)
     parser.close()
     lines = (" ".join(line.split()) for line in parser.lines)
-    return "\n".join(line for line in lines if line)
+    return "\n".join(line for line in lines if line and not _junk(line))

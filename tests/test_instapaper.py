@@ -494,3 +494,15 @@ def test_no_urls_and_no_instapaper_is_a_usage_error(app, capsys):
         app.main()
     assert err.value.code == 2
     assert "--instapaper" in capsys.readouterr().err
+
+
+def test_text_drops_share_follow_and_newsletter_lines():
+    html = ("<p>Share this article</p><p>0</p><p>Join the conversation</p><p>Follow us</p>"
+            "<p>Add us as a preferred source on Google</p><p>Subscribe to our newsletter</p>"
+            "<p>Real text.</p><p>We share this view in 3 ways.</p>")
+    assert instapaper.text(html) == "Real text.\nWe share this view in 3 ways."
+
+
+def test_text_drops_nav_forms_and_buttons():
+    html = "<nav><a>Home</a></nav><p>Kept.</p><form><button>Go</button></form><aside>Ad</aside>"
+    assert instapaper.text(html) == "Kept."
