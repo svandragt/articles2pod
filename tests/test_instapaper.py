@@ -37,9 +37,13 @@ class FakeAPI:
 
     def archive(self, bookmark_id, on_request=None):
         self.routes[("POST", f"/bookmarks/{bookmark_id}/move")] = on_request or (200, {})
+        self.routes[("POST", f"/bookmarks/{bookmark_id}/tags")] = (200, {"created_tags": [], "tags": []})
 
     def archived(self):
-        return [r.path for r in self.requests if r.method == "POST"]
+        return [r.path for r in self.requests if r.method == "POST" and r.path.endswith("/move")]
+
+    def retagged(self):
+        return [(r.path, json.loads(r.body)) for r in self.requests if r.path.endswith("/tags")]
 
 
 @pytest.fixture
@@ -160,6 +164,21 @@ def test_archive_posts_move_to_archive(api):
     assert json.loads(request.body) == {"section": "archive"}
 
 
+def test_retag_removes_old_tag_by_id_and_adds_new_by_name(api):
+    api.archive(7)
+    tags = [{"id": 3, "name": "listen", "slug": "listen", "count": 1},
+            {"id": 4, "name": "keep", "slug": "keep", "count": 1}]
+    instapaper.retag("tok", {"id": 7, "tags": tags}, "listen", "listen-archived")
+    assert api.retagged() == [("/bookmarks/7/tags", {"remove_tags": [{"id": 3}],
+                                                     "add_tags": [{"name": "listen-archived"}]})]
+
+
+def test_retag_without_old_tag_on_bookmark_only_adds(api):
+    api.archive(7)
+    instapaper.retag("tok", {"id": 7}, "listen", "listen-archived")
+    assert api.retagged()[0][1] == {"remove_tags": [], "add_tags": [{"name": "listen-archived"}]}
+
+
 def test_error_carries_status_and_message(api):
     api.routes[("GET", "/bookmarks")] = (429, {"error": {"code": 0, "message": "slow down"}})
     with pytest.raises(instapaper.InstapaperError, match="slow down") as err:
@@ -221,7 +240,7 @@ def app(api, monkeypatch, tmp_path):
 def bookmark(bookmark_id, category=0, url=None, archived=False):
     return {"id": bookmark_id, "url": url or f"https://example.com/{bookmark_id}",
             "title": f"Bookmark {bookmark_id}", "author": "", "category": category,
-            "archived": archived}
+            "archived": archived, "tags": [{"id": 3, "name": "listen", "slug": "listen", "count": 1}]}
 
 
 def test_archived_bookmark_is_left_alone(app, api):
@@ -242,6 +261,17 @@ def test_successful_bookmark_is_archived_after_episodes_json_is_written(app, api
     assert app.synthesised == [("Parsed title", "Ann", "\n".join(PARAGRAPHS))]
     assert api.archived() == ["/bookmarks/7/move"]
     assert (app.out / "feed.xml").exists()
+
+
+def test_archived_bookmark_has_tag_replaced_with_tag_archived(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7)
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert api.retagged() == [("/bookmarks/7/tags", {"remove_tags": [{"id": 3}],
+                                                     "add_tags": [{"name": "listen-archived"}]})]
+    # retag after the move: a failed move must leave the bookmark under its tag for the next run
+    assert [r.path for r in api.requests if r.method == "POST"] == ["/bookmarks/7/move", "/bookmarks/7/tags"]
 
 
 def test_short_bookmark_body_is_made_into_an_episode_and_archived(app, api):

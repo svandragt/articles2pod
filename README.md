@@ -65,7 +65,7 @@ To turn Instapaper bookmarks into episodes, tag them in Instapaper and pass the 
      --instapaper listen --out ./podcast --base-url https://my-server.example/podcast
    ```
 
-The script reads each tagged bookmark as Instapaper saved it, so it also works for emailed newsletters and pages that need a login. After it makes an episode, it **archives the bookmark** in Instapaper. A bookmark that already has an episode, for example because you gave its URL earlier, is archived without a new episode.
+The script reads each tagged bookmark as Instapaper saved it, so it also works for emailed newsletters and pages that need a login. After it makes an episode, it **archives the bookmark** in Instapaper and replaces its tag with the same tag plus `-archived`, for example `listen-archived`. A bookmark that already has an episode, for example because you gave its URL earlier, is archived without a new episode.
 
 If the script fails on a bookmark, the bookmark stays tagged and the next run tries it again. If Instapaper limits the number of requests (HTTP 429), the script stops reading bookmarks, and the rest wait for the next run.
 

@@ -6,7 +6,7 @@ Usage:
   INSTAPAPER_TOKEN=... uv run articles2pod.py --instapaper listen --out ./podcast --base-url ...
 
 --instapaper TAG reads every Instapaper bookmark tagged TAG, in addition to any URLs, and archives
-each bookmark it turns into an episode. Create the token at
+each bookmark it turns into an episode, replacing its tag TAG with TAG-archived. Create the token at
 https://www.instapaper.com/developers/applications ("Generate access token") and pass it in the
 INSTAPAPER_TOKEN environment variable.
 
@@ -142,7 +142,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("urls", nargs="*")
     p.add_argument("--instapaper", metavar="TAG", help="also read the Instapaper bookmarks tagged TAG, "
-                   "then archive them (needs INSTAPAPER_TOKEN)")
+                   "then archive them and retag them TAG-archived (needs INSTAPAPER_TOKEN)")
     p.add_argument("--out", type=Path, default=Path("podcast"))
     p.add_argument("--base-url", required=True, help="public URL of the --out directory")
     p.add_argument("--voice", default="bf_emma", help="Kokoro voice, e.g. bf_emma, bm_george, af_heart")
@@ -215,6 +215,7 @@ def main():
             # archive only once the episode is in episodes.json, so a failure is retried next run
             instapaper.archive(token, bookmark["id"])
             print(f"archived: {url}")
+            instapaper.retag(token, bookmark, args.instapaper, f"{args.instapaper}-archived")
         except instapaper.InstapaperError as e:
             print(f"failed: {url}: {e}", file=sys.stderr)
             if e.status == 429:
