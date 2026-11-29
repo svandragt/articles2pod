@@ -101,6 +101,8 @@ Podcast apps such as Overcast fetch the feed from their own servers, so the feed
    ```
 
 3. Run `make run`. It makes episodes from the bookmarks tagged `listen` (use `make run TAG=other` for another tag), then uploads the directory. To upload without making episodes, run `make publish`.
+
+   To check the text before it's read aloud, run `make review` first. It writes each new article to `podcast/review/<id>.txt` (line 1 the title, line 2 the author, then a blank line and the text). Delete any lines you don't want to hear, then run `make run`, which reads your edited files.
 4. In your podcast app, subscribe to the `PODCAST_BASE_URL` from step 2 followed by `/feed.xml`, for example `https://example.com/podcast/<random>/feed.xml`.
 
 The path is what keeps the feed private, because it contains other people's articles. Don't share it, and don't submit the feed to a podcast directory.

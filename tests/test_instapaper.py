@@ -515,3 +515,60 @@ def test_text_drops_social_links_video_embeds_and_image_credits():
             "<p>(Image credit: Getty Images)</p><p>Self Control (Official Music Video) - YouTube</p>"
             "<p>Watch On</p><p>Play C, then X.</p>")
     assert instapaper.text(html) == "Play C, then X."
+
+
+# --review: write the text for a person to edit, then use the edited text next run.
+
+
+def test_review_writes_text_without_synthesis_or_archiving(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, title="Parsed title", author={"name": "Ann"})
+    api.archive(7)
+    app.main("--instapaper", "listen", "--review")
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    assert path.read_text() == "Parsed title\nAnn\n\n" + "\n".join(PARAGRAPHS) + "\n"
+    assert app.synthesised == [] and api.archived() == [] and app.pools == 0
+    assert not (app.out / "episodes.json").exists()
+
+
+def test_edited_review_file_is_used_then_removed(app, api):
+    api.bookmarks(bookmark(7))
+    api.archive(7)
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    path.parent.mkdir(parents=True)
+    path.write_text("Fixed title\n\n\nOnly this.\n")
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [("Fixed title", None, "Only this.")]
+    assert "/bookmarks/7/parse" not in [r.path for r in api.requests]
+    assert api.archived() == ["/bookmarks/7/move"]
+    assert not path.exists()
+
+
+def test_review_keeps_an_edited_file(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7)
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    path.parent.mkdir(parents=True)
+    path.write_text("Mine\n\n\nEdited.\n")
+    app.main("--instapaper", "listen", "--review")
+    assert path.read_text() == "Mine\n\n\nEdited.\n"
+
+
+def test_review_file_emptied_of_text_makes_no_episode(app, api):
+    api.bookmarks(bookmark(7))
+    api.archive(7)
+    path = articles2pod.review_path(app.out, "https://example.com/7")
+    path.parent.mkdir(parents=True)
+    path.write_text("Title\n\n\n")
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [] and api.archived() == []
+
+
+def test_review_works_for_urls_too(app, api):
+    app.main("https://example.com/a", "--review")
+    path = articles2pod.review_path(app.out, "https://example.com/a")
+    assert path.read_text().startswith("Fetched title\n\n\n")
+    path.write_text("Fetched title\n\n\nShorter.\n")
+    app.main("https://example.com/a")
+    assert app.synthesised == [("Fetched title", None, "Shorter.")]
+    assert app.fetched == ["https://example.com/a"]
