@@ -69,25 +69,46 @@ class _TextParser(HTMLParser):
               "table", "caption"}
     HIDDEN = {"script", "style", "nav", "aside", "footer", "form", "button", "svg", "noscript"}
 
+    HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+
     def __init__(self):
         super().__init__()
-        self.lines, self.hidden = [""], 0
+        self.lines, self.hidden, self.link = [_Line()], 0, 0
 
     def handle_starttag(self, tag, attrs):
         if tag in self.HIDDEN:
             self.hidden += 1
         elif tag in self.BLOCKS:
-            self.lines.append("")
+            self.lines.append(_Line(heading=tag in self.HEADINGS, item=tag == "li"))
+        elif tag == "a" and dict(attrs).get("href"):
+            self.link += 1
 
     def handle_endtag(self, tag):
         if tag in self.HIDDEN:
             self.hidden = max(0, self.hidden - 1)  # a stray closing tag must not hide the rest
         elif tag in self.BLOCKS:
-            self.lines.append("")
+            self.lines.append(_Line())
+        elif tag == "a":
+            self.link = max(0, self.link - 1)
 
     def handle_data(self, data):
         if not self.hidden:
-            self.lines[-1] += data
+            self.lines[-1].text += data
+            if self.link:
+                self.lines[-1].linked_words += len(data.split())
+
+
+class _Line:
+    def __init__(self, heading=False, item=False):
+        self.text, self.linked_words, self.heading, self.item = "", 0, heading, item
+
+    def mostly_links(self):
+        """A line such as 'Here are the best pianos': no closing punctuation, and half or more
+        of it linked (a third for a list item). A heading or a sentence with links is not."""
+        words = self.text.split()
+        share = 3 if self.item else 2
+        return (not self.heading and self.linked_words * share >= len(words)
+                and not words[-1].endswith((".", "!", "?", ":", ";", ",", '"', "”", "’")))
 
 
 # A whole line that is page furniture rather than article: a share, follow or newsletter
@@ -118,10 +139,11 @@ def _junk(line):
 def text(html):
     """Plain text from the parsed HTML: one line per block element, inline tags stay in the line.
 
-    Drops navigation, forms and buttons, and lines that only ask the reader to share,
-    follow or subscribe."""
+    Drops navigation, forms and buttons, lines that are mostly links, and lines that only ask
+    the reader to share, follow or subscribe."""
     parser = _TextParser()
     parser.feed(html)
     parser.close()
-    lines = (" ".join(line.split()) for line in parser.lines)
-    return "\n".join(line for line in lines if line and not _junk(line))
+    lines = (" ".join(line.text.split()) for line in parser.lines
+             if line.text.strip() and not line.mostly_links())
+    return "\n".join(line for line in lines if not _junk(line))

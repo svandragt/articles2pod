@@ -572,3 +572,22 @@ def test_review_works_for_urls_too(app, api):
     app.main("https://example.com/a")
     assert app.synthesised == [("Fetched title", None, "Shorter.")]
     assert app.fetched == ["https://example.com/a"]
+
+
+def test_text_drops_lines_that_are_mostly_links():
+    html = ('<ul><li>Here are the <a href="/p">best digital pianos for beginners</a></li>'
+            '<li><a href="/a">Daniel Griffiths</a></li></ul>'
+            '<p>Read <a href="/r">the full report</a>.</p>'
+            '<p>See <a href="/x">this</a> and that in a sentence that runs on</p>'
+            '<h2><a href="#s">A linked heading</a></h2><p><a name="top">Anchor, not link</a></p>')
+    assert instapaper.text(html) == ("Read the full report.\n"
+                                     "See this and that in a sentence that runs on\n"
+                                     "A linked heading\nAnchor, not link")
+
+
+def test_text_drops_list_items_a_third_linked_but_keeps_paragraphs():
+    html = ('<li>Explore our pick of the <a href="/c">best Casio keyboards</a></li>'
+            '<li>Use the uv tool to install <a href="/u">dependencies</a></li>'
+            '<p>Explore our pick of the <a href="/c">best Casio keyboards</a></p>')
+    assert instapaper.text(html) == ("Use the uv tool to install dependencies\n"
+                                     "Explore our pick of the best Casio keyboards")
