@@ -44,6 +44,8 @@ WORKERS = max(1, (os.cpu_count() or 2) // 2 // THREADS_PER_WORKER)
 SPEAKABLE_CATEGORIES = {0, 1, 5, 6}
 
 _pipeline = None  # one per worker process
+_speed = 1.0
+_voices = {}  # voice spec -> style tensor, per worker
 
 
 def fetch_article(url):
@@ -63,26 +65,66 @@ def to_numpy(audio):
     return audio.cpu().numpy() if hasattr(audio, "cpu") else np.asarray(audio)
 
 
-def init_worker(lang_code):
-    global _pipeline
+def parse_voice(spec):
+    """'af_heart' or a weighted blend 'af_heart:0.7,bf_emma:0.3' -> [(name, weight)], weights sum to 1."""
+    parts = []
+    for item in spec.split(","):
+        name, _, weight = item.strip().partition(":")
+        parts.append((name, float(weight) if weight else 1.0))
+    total = sum(w for _, w in parts)
+    if not parts[0][0] or total <= 0:
+        raise ValueError(f"bad voice: {spec!r}")
+    return [(name, w / total) for name, w in parts]
+
+
+def init_worker(lang_code, speed=1.0):
+    global _pipeline, _speed, _voices
     torch.set_num_threads(THREADS_PER_WORKER)
     _pipeline = KPipeline(lang_code=lang_code, repo_id="hexgrad/Kokoro-82M")
+    _speed, _voices = speed, {}
+
+
+def load_voice(spec):
+    # a blend is a weighted average of the voice style tensors
+    if spec not in _voices:
+        _voices[spec] = sum(w * _pipeline.load_single_voice(name) for name, w in parse_voice(spec))
+    return _voices[spec]
 
 
 def speak(job):
     voice, paragraph = job
-    return [to_numpy(audio).astype(np.float32) for _, _, audio in _pipeline(paragraph, voice=voice)]
+    return [to_numpy(audio).astype(np.float32)
+            for _, _, audio in _pipeline(paragraph, voice=load_voice(voice), speed=_speed)]
+
+
+def pause_after(paragraph, is_intro, rng):
+    """Seconds of silence after a paragraph: longer after the intro and headings, a little uneven."""
+    if is_intro:
+        seconds = 1.2
+    elif len(paragraph) < 80 and not paragraph.rstrip().endswith((".", "!", "?", ":", ";", ",")):
+        seconds = 1.0  # short line without closing punctuation: probably a heading
+    else:
+        seconds = 0.7
+    return seconds * rng.uniform(0.85, 1.15)
+
+
+def silence(seconds):
+    return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
 
 
 def synthesise(pool, voice, title, author, text):
     intro = title + (f", by {author}." if author else ".")
     paragraphs = [intro] + [p for p in text.split("\n") if p.strip()]
-    pause = np.zeros(int(SAMPLE_RATE * 0.6), dtype=np.float32)
+    rng = np.random.default_rng(len(text))  # same article, same pauses
     chunks = []
     # imap returns results in input order, so paragraphs stay in sequence
-    for pieces in pool.imap(speak, [(voice, p) for p in paragraphs]):
-        for audio in pieces:
-            chunks += [audio, pause]
+    for i, pieces in enumerate(pool.imap(speak, [(voice, p) for p in paragraphs])):
+        for j, audio in enumerate(pieces):
+            chunks.append(audio)
+            # Kokoro splits long paragraphs; keep those joins short so the paragraph still flows
+            if j < len(pieces) - 1:
+                chunks.append(silence(0.25))
+        chunks.append(silence(pause_after(paragraphs[i], i == 0, rng)))
     return np.concatenate(chunks)
 
 
@@ -145,12 +187,18 @@ def main():
                    "then archive them and retag them TAG-archived (needs INSTAPAPER_TOKEN)")
     p.add_argument("--out", type=Path, default=Path("podcast"))
     p.add_argument("--base-url", required=True, help="public URL of the --out directory")
-    p.add_argument("--voice", default="bf_emma", help="Kokoro voice, e.g. bf_emma, bm_george, af_heart")
+    p.add_argument("--voice", default="bf_emma:0.4,af_heart:0.6", help="Kokoro voice, e.g. bf_emma or af_heart, "
+                   "or a weighted blend such as af_heart:0.7,bf_emma:0.3")
+    p.add_argument("--speed", type=float, default=1.0, help="speaking rate, e.g. 0.95 or 1.05")
     p.add_argument("--title", default="My reading list")
     args = p.parse_args()
     if not args.urls and not args.instapaper:
         p.error("give at least one URL or --instapaper TAG")
     token = os.environ.get("INSTAPAPER_TOKEN")
+    try:
+        parse_voice(args.voice)
+    except ValueError:
+        p.error(f"bad --voice: {args.voice}")
     if args.instapaper and not token:
         p.error("--instapaper needs the INSTAPAPER_TOKEN environment variable")
 
@@ -173,10 +221,10 @@ def main():
             print(f"Instapaper unreachable: {e}; skipping Instapaper bookmarks this run",
                   file=sys.stderr)
 
-    # lang_code must match the voice prefix: 'b' = British English, 'a' = American
+    # lang_code follows the (first) voice's prefix: 'b' = British English, 'a' = American
     # spawn, not fork: forking a process that has loaded torch can deadlock its thread pools
     pool = multiprocessing.get_context("spawn").Pool(
-        WORKERS, initializer=init_worker, initargs=(args.voice[0],))
+        WORKERS, initializer=init_worker, initargs=(args.voice[0], args.speed))
 
     for url in args.urls:
         if url in known:
