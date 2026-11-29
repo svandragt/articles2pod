@@ -66,8 +66,10 @@ def retag(token, bookmark, old, new):
 class _TextParser(HTMLParser):
     BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "div", "br",
               "tr", "td", "th", "figure", "figcaption", "section", "article", "dt", "dd", "hr",
-              "table", "caption"}
-    HIDDEN = {"script", "style", "nav", "aside", "footer", "form", "button", "svg", "noscript"}
+              "caption"}
+    # tables read aloud cell by cell are noise; the URL path drops them too (include_tables=False)
+    HIDDEN = {"script", "style", "nav", "aside", "footer", "form", "button", "svg", "noscript",
+              "table"}
 
     HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 
@@ -114,7 +116,7 @@ class _Line:
 # A whole line that is page furniture rather than article: a share, follow or newsletter
 # prompt, a social network name, a video embed, an image credit or a bare counter.
 _JUNK = re.compile("|".join([
-    r"\d+",
+    r"[\W\d_]*",  # no letters at all: a counter, a percentage, a chart value
     r"(share|tweet|email|print|save|copy link)( this( article| story| post)?)?",
     r"(share|follow|find|like) us( on .*)?",
     r"join the (conversation|discussion)",

@@ -128,9 +128,14 @@ def test_text_keeps_a_short_body():
 
 def test_text_splits_figures_sections_and_definition_lists():
     html = ("<figure><img src='x'><figcaption>Cap</figcaption></figure>tail"
-            "<section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y"
-            "<table><caption>C</caption></table>")
-    assert instapaper.text(html) == "Cap\ntail\nS\nA\nT\nD\nx\ny\nC"
+            "<section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y")
+    assert instapaper.text(html) == "Cap\ntail\nS\nA\nT\nD\nx\ny"
+
+
+def test_text_drops_tables_and_lines_without_letters():
+    html = ("<p>Before.</p><table><caption>C</caption><tr><th>Region</th><td>25%</td></tr></table>"
+            "<div>79%</div><div>1,410</div><div>≈4.4 mo</div><p>After.</p>")
+    assert instapaper.text(html) == "Before.\n≈4.4 mo\nAfter."
 
 
 def test_text_inline_tags_do_not_split_a_line():
