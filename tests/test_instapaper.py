@@ -596,3 +596,16 @@ def test_text_drops_list_items_a_third_linked_but_keeps_paragraphs():
             '<p>Explore our pick of the <a href="/c">best Casio keyboards</a></p>')
     assert instapaper.text(html) == ("Use the uv tool to install dependencies\n"
                                      "Explore our pick of the best Casio keyboards")
+
+
+def test_text_drops_furniture_found_in_saved_articles():
+    junk = ["29 min read", "Link Copied!", "Loading …", "Sorry, no results were found.",
+            "Your browser does not support the audio element.", "Playback speed:", "REG AD",
+            "Video Ad Feedback", "2:30 • Source: CNN", "© Copyright 2026 by Armin Ronacher.",
+            "© 2026 Kiatoto. All rights reserved.", "This entry was tagged ai, engineering and thoughts",
+            "A rack of disks. Photo courtesy Floppy Disk Fever", "Illustration by Katharina Brenner",
+            "close Cancel email link share Share bookmark Save"]
+    kept = ["Copying files is slow.", "The ad market collapsed in 2023.",
+            "He saved the link and shared it by email with the team."]
+    html = "".join(f"<p>{line}</p>" for line in junk + kept)
+    assert instapaper.text(html) == "\n".join(kept)

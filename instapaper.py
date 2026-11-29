@@ -131,6 +131,17 @@ _JUNK = re.compile("|".join([
     r"\(?(image|photo|picture) credit:.*",
     r"you must confirm your public display name.*",
     r"please logout and then login again.*",
+    # found testing a sample of saved articles
+    r"\d+ min(ute)?s? read|link copied|loading( …|\.\.\.)?|sorry, no results were found",
+    r"your browser does not support the (audio|video) element|playback speed",
+    r"(reg |video )?ad( feedback)?",
+    r"\d+:\d\d • .*",  # a video duration and source
+    r"(©|copyright\b).*|.*\ball rights reserved",
+    r"this entry was tagged .*",
+    r".*\bphotos? courtesy\b.*|(photo|photograph|illustration)s? by [^.]*",
+    # a row of sharing buttons: "close Cancel email link share Share bookmark Save"
+    r"((close|cancel|email|link|share|bookmark|save|print|copy|tweet|facebook|twitter|whatsapp"
+    r"|linkedin|reddit|pinterest)\b\W*){2,}",
 ]), re.IGNORECASE)
 
 
