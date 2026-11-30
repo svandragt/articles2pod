@@ -126,10 +126,17 @@ def test_text_keeps_a_short_body():
     assert instapaper.text("<p>Tiny body.</p>") == "Tiny body."
 
 
-def test_text_splits_figures_sections_and_definition_lists():
-    html = ("<figure><img src='x'><figcaption>Cap</figcaption></figure>tail"
-            "<section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y")
-    assert instapaper.text(html) == "Cap\ntail\nS\nA\nT\nD\nx\ny"
+def test_text_splits_sections_and_definition_lists():
+    html = ("<p>head</p><section>S</section><article>A</article><dl><dt>T</dt><dd>D</dd></dl>x<hr>y")
+    assert instapaper.text(html) == "head\nS\nA\nT\nD\nx\ny"
+
+
+def test_text_drops_figures_and_their_contents():
+    # an infographic built from divs, as in a saved Search Engine Journal article
+    html = ("<p>Before.</p><figure><img src='x'><div><div>PROCESS</div><div>TYPICAL</div></div>"
+            "<div>Discovery (new URL)</div><div>~20 hours</div><figcaption>Cap</figcaption>"
+            "</figure><p>After.</p>")
+    assert instapaper.text(html) == "Before.\nAfter."
 
 
 def test_text_drops_tables_and_lines_without_letters():
@@ -332,6 +339,14 @@ def test_failing_synthesis_leaves_bookmark_unarchived(app, api):
     app.main("--instapaper", "listen")
     assert api.archived() == []
     assert not (app.out / "episodes.json").exists()
+
+
+def test_text_of_only_image_credits_leaves_bookmark_unarchived(app, api):
+    api.bookmarks(bookmark(7))
+    api.parse(7, body="<p>Featured Image: Master1305/Shutterstock.</p>")
+    api.archive(7)
+    app.main("--instapaper", "listen")
+    assert app.synthesised == [] and api.archived() == []
 
 
 def test_failing_parse_leaves_bookmark_unarchived_and_continues(app, api):

@@ -22,6 +22,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,11 +53,20 @@ _speed = 1.0
 _voices = {}  # voice spec -> style tensor, per worker
 
 
+def image_credit(line):
+    # a credit is a short line; a long paragraph that starts "Photo:" is article text
+    return len(line) <= 120 and bool(re.match(r"\(?(featured image|(image|photo|picture) credits?|photo):", line, re.I))
+
+
+def drop_credits(text):
+    return "\n".join(line for line in text.split("\n") if not image_credit(line))
+
+
 def fetch_article(url):
     html = trafilatura.fetch_url(url)
     if not html:
         raise RuntimeError(f"could not fetch {url}")
-    text = trafilatura.extract(html, include_comments=False, include_tables=False)
+    text = drop_credits(trafilatura.extract(html, include_comments=False, include_tables=False) or "")
     if not text:
         raise RuntimeError(f"no readable text in {url}")
     meta = trafilatura.extract_metadata(html)
@@ -300,7 +310,7 @@ def main():
                     if paywalled:
                         print(f"skip (paywalled): {url}")
                         continue
-                    text = instapaper.text(html)
+                    text = drop_credits(instapaper.text(html))
                     title = title or bookmark.get("title") or url
                 if not text:
                     raise RuntimeError(f"no readable text in {url}")

@@ -65,11 +65,11 @@ def retag(token, bookmark, old, new):
 
 class _TextParser(HTMLParser):
     BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "div", "br",
-              "tr", "td", "th", "figure", "figcaption", "section", "article", "dt", "dd", "hr",
-              "caption"}
-    # tables read aloud cell by cell are noise; the URL path drops them too (include_tables=False)
+              "tr", "td", "th", "figcaption", "section", "article", "dt", "dd", "hr", "caption"}
+    # tables and figures (images, charts, infographics) read aloud cell by cell are noise;
+    # the URL path drops them too
     HIDDEN = {"script", "style", "nav", "aside", "footer", "form", "button", "svg", "noscript",
-              "table"}
+              "table", "figure"}
 
     HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 
