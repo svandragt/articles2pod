@@ -131,6 +131,11 @@ def test_text_splits_sections_and_definition_lists():
     assert instapaper.text(html) == "head\nS\nA\nT\nD\nx\ny"
 
 
+def test_text_keeps_a_line_break_where_a_figure_or_table_was():
+    assert instapaper.text("Start<figure>x</figure>end<table><tr><td>y</td></tr></table>more") == \
+        "Start\nend\nmore"
+
+
 def test_text_drops_figures_and_their_contents():
     # an infographic built from divs, as in a saved Search Engine Journal article
     html = ("<p>Before.</p><figure><img src='x'><div><div>PROCESS</div><div>TYPICAL</div></div>"
