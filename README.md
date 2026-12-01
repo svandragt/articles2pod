@@ -12,8 +12,6 @@ The voice model runs on your CPU. An article of about 4,500 words takes around 3
 
 ## Install
 
-The repository is private, so you need access to it before you can clone it.
-
 ```sh
 git clone https://github.com/svandragt/articles2pod.git
 cd articles2pod
